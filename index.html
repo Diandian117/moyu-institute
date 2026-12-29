@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#142048">
+<meta name="description" content="扮演橘猫研究生，自由下班，挑战单日带薪摸鱼 12 小时，收集鱼获、发表论文并经营自己的研究所。">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>摸鱼研究所</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game" data-scene="home">
+ <section id="home" aria-label="游戏首页">
+   <div class="back homeBack" aria-hidden="true"></div><div class="motes" aria-hidden="true"></div>
+   <div class="homeTop">
+     <button class="record" data-act="slots"><span class="art a15"></span><span id="profileName">存档管理</span></button>
+     <button class="square audio" data-act="sound" aria-label="关闭声音"><canvas class="ico" data-icon="sound"></canvas></button>
+   </div>
+   <div class="doorway" aria-hidden="true"><div class="peek"><canvas id="hero"></canvas></div><div class="door"><i class="glass"></i><i class="lock"></i></div></div>
+   <div class="bubble" id="heroLine">论文写完了？</div>
+   <div class="titleArea"><h1><canvas id="logo" role="img" aria-label="摸鱼研究所">摸鱼研究所</canvas></h1>
+    <div class="sparks" aria-hidden="true"><canvas class="spark s1" data-icon="star"></canvas><canvas class="spark s2" data-icon="blink"></canvas><canvas class="spark s3" data-icon="star"></canvas><canvas class="spark s4" data-icon="blink"></canvas></div>
+   </div>
+   <div id="menu">
+     <button class="button gold" id="start" data-act="start" disabled><canvas class="ico" data-icon="play"></canvas><span>载入中…</span></button>
+     <button class="button ivory" id="how" data-act="guide"><canvas class="ico" data-icon="book"></canvas>玩法说明</button>
+     <button class="homeNew" id="homeNew" data-act="slots" hidden>新的生涯</button>
+   </div>
+ </section>
+ <section id="office" aria-label="我的工位" hidden>
+  <div class="back labBack"></div><div id="tint"></div>
+  <div class="statusRow">
+    <button class="statusBlock when" data-act="career"><canvas class="ico" id="skyIcon" data-icon="sun"></canvas><span><small id="dayLabel"></small><b id="clock"></b></span></button>
+    <button class="statusBlock meterBox" data-act="goals"><span class="meterRow"><canvas class="ico" data-icon="fish"></canvas>带薪摸鱼 <span class="digital"><b id="amount"></b> <em id="grade">C</em></span></span><span class="meter"><i id="fishBar"></i></span></button>
+    <button class="statusBlock energyBox" id="energy" data-act="status" title="查看精力和休息方式"><span class="energyLabel"><i aria-hidden="true"></i>精力 <b id="energyValue">95</b><span id="energyMood"></span></span><span class="powerTrack" role="meter" aria-label="精力" aria-valuemin="0" aria-valuemax="100" aria-valuenow="95"><i id="powerFill"></i></span></button>
+    <button class="statusBlock wallet" data-act="shop"><b class="coin" aria-hidden="true"></b><span id="coins"></span></button>
+    <button class="statusBlock life" data-act="status" aria-label="查看状态"><canvas data-icon="heart"></canvas><canvas data-icon="heart"></canvas><canvas data-icon="heart"></canvas><b id="armor"></b></button>
+    <button class="square" id="pause" data-act="pause" aria-label="暂停"><canvas data-icon="pause" class="ico"></canvas></button>
+  </div>
+  <div id="stage">
+    <div id="teacher" hidden><canvas id="teacherSprite"></canvas></div>
+    <div id="traffic" role="status"><canvas class="ico" data-icon="check"></canvas><span id="signalWords"></span><i></i></div>
+    <div class="bubble" id="talk" hidden></div>
+    <span id="firstNote"></span>
+    <button id="badgeCard" data-act="life" aria-label="打开我的校园"></button>
+  </div>
+  <aside id="leftBoard">
+    <button class="note" data-act="goals"><b class="pin"></b><strong>今日任务</strong><span id="questList"></span><em>查看奖励 ›</em></button>
+    <button class="smallBar" data-act="status" id="statePeek"></button>
+    <button class="tinyLabel" data-act="calendar" id="termLink"></button>
+  </aside>
+  <aside id="rightBoard"><button data-act="room" class="tinyLabel">我的工位 ›</button><div id="deskProps"></div></aside>
+  <div id="monitor">
+    <div class="neck"></div>
+    <div class="bezel"><i class="cam"></i>
+      <div id="monitorBody">
+        <div class="winbar"><span id="caption"></span><span id="subCaption"></span><button id="deskSwitch" data-act="shelf"></button><button id="winClose" data-act="desktop" aria-label="返回桌面">×</button></div>
+        <div id="deskapp"></div>
+      </div>
+      <i class="logoMark"></i><i class="power"></i>
+    </div>
+  </div>
+  <div id="edge"></div>
+  <nav id="dock" aria-label="工位操作">
+   <button class="button ivory tool" data-act="desktop"><span class="art a13"></span>桌面</button>
+   <button class="button gold" id="swap" data-act="swap"><span id="swapIcon" class="art a0"></span><span id="switchText">切论文</span><kbd>空格</kbd></button>
+   <button class="button ivory tool" data-act="goals" id="todo"><span class="art a0"></span><span>任务</span></button>
+   <button class="button ivory tool" data-act="shop"><span class="art a12"></span>商店</button>
+   <button class="button ivory tool" data-act="career"><span class="art a14"></span>研究所</button>
+   <button class="button ivory tool" data-act="ach"><span class="art a11"></span>成果</button>
+  </nav>
+  <button class="homeShortcut" data-act="room" id="roomShort">工位</button>
+ </section>
+ <section id="layer" hidden>
+  <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="panelName">
+   <header id="panelHeader"><span id="panelIcon"></span><h2 id="panelName"></h2><button class="close" data-act="close" aria-label="关闭"><canvas data-icon="x"></canvas></button></header>
+   <div id="panelTabs" hidden></div>
+   <div id="content"></div>
+   <footer id="panelFoot" hidden></footer>
+  </section>
+ </section>
+ <div id="toast" role="status" hidden></div>
+ <div id="warning" hidden></div>
+ <input type="file" id="import" accept=".json,application/json" hidden>
+</main>
+<noscript>请在启用 JavaScript 的浏览器中打开游戏。</noscript>
+<script src="media.js"></script>
+<script src="game.js"></script>
+</body></html>
