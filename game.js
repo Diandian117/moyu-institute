@@ -54,6 +54,7 @@ function messageAge(timestamp){
 }
 function save(where='auto',force=false){
  if(!game)return false;
+ if(rehearsal){dirty=false;lastBackup=performance.now();return true}
  const ok=vault.commit(game,where,force);
  dirty=!ok;lastBackup=performance.now();
  if(where!=='auto'||ok)autoHint=performance.now()+1500;
@@ -735,6 +736,14 @@ function finishDay(s,reason='leave'){
  const fresh=badges(s),prize=sum(fresh.map(i=>awardPay(s,i)));if(fresh.includes(s.life.pinned))s.life.pinned=-1;s.week.income+=d.earned;
  const rank=dayGrade(d);
  let comment=win?(d.hits?'下次切屏，记得把鱼竿也藏好。':d.paperCount?'还能发论文？你到底有几个分身？':'这么专注，文献一定看了不少。'):reason==='caught'?'办公室见。先把你的存档带来。':'明天再试，今天的收获都留着。';
+ if(win&&!d.hits&&!d.paperCount){
+    if(d.m.fish>=4)comment='你这篇论文，怎么还有鱼腥味？';
+    else if(d.m.close)comment='科研能力暂且不论，反应速度值得肯定。';
+    else if(d.evades>=4&&d.work<22)comment='我刚进来你就开始工作，真巧。';
+    else if(d.slack>=TARGET)comment='当年我也是这么过来的。';
+    else if(d.work<10&&s.day%3===0)comment='今天的论文进度和昨天惊人地一致。';
+    else if(d.m.mix>=5)comment='今天合成了什么新材料？闻起来像奶茶。'
+ }
  if(s.day%7===0&&s.week.fish>=7)comment='我让你做周报，你给我报鱼价？';
  const result={day:s.day,win,term,prize,campus,letters,reason,festival,level:s.level,promoted:prev!==s.level,points,rank,comment,base,perf,quest,interest,earned:d.earned,slack:d.slack,t:d.t,evades:d.evades,hits:d.hits,clutch:d.m.close||0,papers:d.paperCount,fish:d.m.fish||0,games:d.games,honors,weekly,tasks,fresh,wealth:wealth(s)};
  s.summary=result;
@@ -746,7 +755,6 @@ function tomorrow(s){
  if(s.day%7===0)s.week={wins:0,slack:0,fish:0,papers:0,income:0,meet:0};
  s.day++;startDay(s);
 }
-
 
 const THREADS=[
  ['小林','门口那串脚步声像不像导师？',['帮我盯一会儿',1,4,'放心吧，下一次我提前喊你。'],['我在做足音分析',0,3,'正好交给你写摘要。']],
@@ -1206,7 +1214,7 @@ const CARD_NAMES=['湖中朋友','食堂菜单','花园收成','校园印象'];
 APPS.push(...EXTRA_APP_NAMES);TASKS.push(...CLUB_TASKS);
 const BONUS_MEDALS=[
  ['劳逸结合','连续工作两小时后，摸鱼休息 20 分钟',s=>s.extra.breaks>0,120,'a9'],
- ['社团新星','体验休闲桌面的 6 款软件',s=>s.seen.slice(12).every(Boolean),300,'p12'],
+ ['社团新星','体验种植、翻牌、寻宝、灯串、食堂和摄影',s=>s.seen.slice(12).every(Boolean),300,'p12'],
  ['天台园丁','收获 8 种作物',s=>s.extra.farm.found.every(Boolean),1800,'x0'],
  ['过目不忘','完成 6 局翻牌',s=>s.extra.memory.wins>=6,650,'x1'],
  ['打捞达人','累计打捞 100 件宝物',s=>s.extra.dive.total>=100,800,'x2'],
@@ -1817,7 +1825,8 @@ function landFish(s){
    c.weights=[...c.weights,pts].sort((a,b)=>b-a).slice(0,3)
  }
  const n=addLoot(s,3+l*2+tier*2);
- toast((w.gloss?'闪光！':w.novel?'新图鉴！':w.pb?'新纪录！':'')+FISH[i]+' · '+tagWeight(weight)+(n?'  +'+n+' 币':''),'reward');
+ w.lastPay=n;
+ signal('fishCard',(w.gloss?'闪光！':w.novel?'新图鉴！':w.pb?'新纪录！':'')+FISH[i]+' · '+tagWeight(weight)+(n?'  +'+n+' 币':''));
  if(s.own.bowl&&s.aquarium===-1)s.aquarium=i
 }
 function anglingDay(s){
@@ -3291,6 +3300,26 @@ const vault=(()=>{
   migrateSemester(data,template,fail);
   upgradeField(data,template,fail);
   ensure(data,template);
+  // Older editions have no desktop preferences. Never infer a new player
+  // from a day number, even if a previous save never opened its first app.
+  if(Object.hasOwn(data,'station')){
+   const p=data.station;
+   if(!p||typeof p!=='object'||Array.isArray(p)||p.v!==1)fail();
+   const nums=(list,lo,maxLen,hi)=>{
+    if(!Array.isArray(list)||list.length<lo||list.length>maxLen||new Set(list).size!==list.length)fail();
+    list.forEach(v=>int(v,0,hi))
+   };
+   nums(p.pins,1,8,27);nums(p.order,28,28,27);nums(p.recent,0,6,27);nums(p.known,0,28,27);
+   int(p.tab,0,5);int(p.intro,0,13);int(p.day,1,data.day);int(p.dismissed,0,data.day);
+   int(p.unread,0,64);int(p.visit,0,7);int(p.mentor,0,3);
+   if(typeof p.advice!=='boolean'||typeof p.compact!=='boolean'||typeof p.novice!=='boolean')fail();
+   if(!Array.isArray(p.log)||p.log.length>64||p.unread>p.log.length)fail();
+   for(const entry of p.log){
+     if(!Array.isArray(entry)||entry.length!==4||typeof entry[2]!=='string'||entry[2].length>150)fail();
+     int(entry[0],0,1440);int(entry[1],0,4);int(entry[3],1,1000000)
+   }
+   if(p.intro&&(data.day!==1||data.summary||data.story))fail()
+  }
   const d=data.d;
   if(data.ver!==SAVE_VERSION||!['safe','warn','check'].includes(d.phase)||(d.phase==='safe')!==!d.vis)fail();
   const bounded=(x,min,max)=>{if(!Number.isFinite(x)||x<min||x>max)fail()};
@@ -3390,6 +3419,7 @@ const vault=(()=>{
     if(r.t!==d.t||r.slack!==d.slack)fail();
     if(r.festival){int(r.festival.index,0,11);int(r.festival.cash,0,1e9)}
   }
+  if(data.life?.waters?.lastPay!=null)int(data.life.waters.lastPay,0,1e8);
   checkField(data,int,exact,bounded,fail);
   checkSemester(data,int,exact,bounded,fail);
   return data
@@ -3920,25 +3950,15 @@ const ADVISER=[
  ['我刚好路过。','这么认真呀。','还在看论文？','今天忙什么？']
 ];
 const HOT={0:2,1:0,2:4,3:3,4:5,5:1,6:6,7:10,8:9,9:11,10:-1,11:7,12:8,13:8,14:-1,15:3,16:2,17:0,18:12,19:13,20:14,21:15,22:16,23:17};
-function desktopPage(s){
- const d=s.d;
- const stars=d.tasks.filter(id=>!taskDone(d,id)).map(id=>HOT[id]);
- return '<div class="wall'+(s.screen?' restDesk':'')+'">'+(!s.screen&&s.field.abroad.wall>=0?sceneView(s.field.abroad.wall,'photoDesk'):!s.screen&&s.life.theme?lifeWallpaper(s):!s.screen&&s.wall>=7?scenicWall(s.wall-7):!s.screen&&s.wall>=3?'<div class="campus term'+(s.wall-3)+'"></div>':'')+'<div class="launchers">'+APPS.map((v,i)=>(s.screen?i<12:i>=12)?'':'<button class="launcher '+(stars.includes(i)?'suggest':'')+'" data-act="app" data-n="'+i+'">'+art(appArt(i))+'<span>'+v+'</span></button>').join('')+'</div></div>'
-}
 function openAppView(){
  const s=game,d=s.d;
- html('#caption',d.app===DESK?art(s.screen?'p12':'a13')+(s.screen?'休闲桌面':'我的桌面'):art(appArt(d.app))+(d.app===3&&s.field.puzzle.on?'推箱猫':APPS[d.app]));
- const switcher=$('#deskSwitch');switcher.hidden=d.app!==DESK;
- if(!switcher.hidden){
-    const more=s.d.tasks.some(id=>!taskDone(d,id)&&(s.screen?HOT[id]>=0&&HOT[id]<12:HOT[id]>=12));
-    switcher.innerHTML=(s.screen?'‹ 主桌面':art('x1')+'更多游戏 ›')+(more?'<i></i>':'');
-    switcher.closest('.winbar').dataset.page=s.screen
- }
+ stationOf(s);clearGesture();
+ html('#caption',d.app===DESK?art('a13')+'我的桌面':art(appArt(d.app))+(d.app===3&&s.field.puzzle.on?'推箱猫':APPS[d.app]));
  $('#subCaption').classList.toggle('desktopTag',d.app===DESK);
  $('#winClose').hidden=d.app===DESK;
  win.style.setProperty('--bg','var(--'+(['hills','lake','sky'][s.wall]||'hills')+')');
  win.dataset.app=d.app;
- win.innerHTML=d.app===DESK?desktopPage(s):application(s);
+ win.innerHTML=d.app===DESK?desktopView(s):application(s);
  cached='';pendingRepaint=false;displayKey=String(d.app);
  updateOffice(true)
 }
@@ -3968,7 +3988,7 @@ function updateOffice(force=false){
  const s=game,d=s.d,v=d.vis,phase=d.phase;
  const watch=phase==='check',warn=phase==='warn';
  const sec=Math.floor(d.t*4);
- const key=[sec,d.app,canLeave(d),minOf(d.slack),s.cash,d.hits,d.shields,d.completed,phase,v?.hit,v?.skipped,!!openPage,s.mode,Math.round(s.energy),d.started,Math.floor((d.trip-d.t)/HOUR),performance.now()<autoHint].join('-');
+ const key=[sec,s.station?.intro,s.station?.unread,d.app,canLeave(d),minOf(d.slack),s.cash,d.hits,d.shields,d.completed,phase,v?.hit,v?.skipped,!!openPage,s.mode,Math.round(s.energy),d.started,Math.floor((d.trip-d.t)/HOUR),performance.now()<autoHint].join('-');
  if(force||key!==cached){
    cached=key;office.dataset.light=phase;energyDisplay(s);
    setText('#dayLabel','第 '+s.day+' 天');setText('#clock',clockAt(d.t,d));
@@ -3983,7 +4003,7 @@ function updateOffice(force=false){
    tint.style.opacity=hour>=19?.57:hour>=17?.29:hour<10?.11:0;
    const iconName=watch||warn?'alert':'check';icon($('#traffic canvas'),iconName);
    const guarded=liveApp(s);
-   let label=d.started?(d.trip>d.t?(s.field.abroad.left?TOURS[s.field.abroad.next][0]+'访学中':'导师出差中'):guarded?'走廊安全':'安全 · 可以摸鱼'):'点击软件开始今天';
+   let label=d.started?(d.trip>d.t?(s.field.abroad.left?TOURS[s.field.abroad.next][0]+'访学中':'导师出差中'):guarded?'走廊安全':'安全 · 可以摸鱼'):'选个软件开始今天';
    if(warn)label=v.line;
    if(watch)label=v.hit?'被发现了！':v.skipped?'已保护':v.sit?'导师坐在旁边':'导师查岗中';
    setText('#signalWords',label);
@@ -3999,25 +4019,21 @@ function updateOffice(force=false){
     if($('#teacher').dataset.who!==String(d.face)){paint($('#teacherSprite'),sprites['prof'+d.face]);$('#teacher').dataset.who=d.face}
     setText('#talk',v.hit?'这是什么软件？':v.sit?'坐下来一起看。':v.follow?'对了，还有件事。':ADVISER[v.face][v.level])
    }
-   setText('#firstNote',watch?'':warn?(guarded?(s.mode===1?'自动保护已启用':'快切回论文！'):'保持科研，等绿灯') :
-      !d.started?leaveAt(d)+' 可下班 · '+clockAt(shift(d).end,d)+' 关门':canLeave(d)?(fullSlack(d)?'SSS 到手 · 可以下班':'可下班 · '+clockAt(shift(d).end,d)+' 关门'):d.app===DESK?'黄点标出今天的任务':d.noticeText&&d.bonusTime>d.t?d.noticeText:
-      d.trip>d.t?'剩余 '+Math.ceil((d.trip-d.t)*4)+' 分钟':
-      (d.app===0||d.app===1)&&s.energy<25?'精力偏低 · 点闪电休息':(d.app===0||d.app===1)&&d.workChain>=2*HOUR?'连续工作 '+timeText(d.workChain)+' · 建议摸鱼':d.app===0&&s.day<=3?'绿灯了，随时可以继续摸鱼':d.app===1?'跑数据时可以去玩别的软件':
-      s.day===1&&d.vCount===0?'黄灯切论文，绿灯再回来':d.shift===2?'旧档过渡 · 明天换新班表':pinnedNote&&Math.floor(d.t/6)%2?pinnedNote:leaveAt(d)+' 可下班 · 摸鱼 '+percentSlacking(d)+'%');
+   setText('#firstNote',shortHint(s,pinnedNote));
    const mode=d.app===0?'yes':'no';
    $('#swap').dataset.duty=mode;
    setText('#switchText',d.app===0?(watch||warn?'读论文中':'继续摸鱼'):d.app===1?'切论文':guarded&&warn?'快切论文':'切论文');
    $('#swapIcon').className='art '+(d.app===0&&!(watch||warn)?appArt(d.back):'a0');
-   $('#todo').classList.toggle('done',canLeave(d));setText('#todo span:last-child',canLeave(d)?'下班':'任务');
-   const tag=performance.now()<autoHint&&!vault.issue?'已保存':d.jobReady?'数据已就绪':d.app===DESK?getRole(s)+' · '+modeNames[s.mode]:d.app<=1?'科研中':'摸鱼中';
+   $('#todo').classList.toggle('done',canLeave(d));setText('#todo span:last-child',canLeave(d)?'下班':'今日');
+   const tag=d.jobReady&&d.app!==1?'数据已就绪':d.app===DESK?modeNames[s.mode]:d.app<=1?'科研中':'摸鱼中';
    setText('#subCaption',tag);
-   if(force||$('#questList').dataset.qty!==String(taskN(d))) {$('#questList').dataset.qty=String(taskN(d));html('#questList',d.tasks.map(id=>'<span class="'+(taskDone(d,id)?'done':'')+'">'+(taskDone(d,id)?'✓ ':'· ')+TASKS[id][0]+'</span>').join(''))}
-   html('#statePeek','<span>信任 '+Math.floor(s.trust)+'　好感 '+s.favor+'</span><span>怀疑 '+Math.floor(s.suspicion)+'　科研 '+percent(s.rp,STUDIES[s.study][2])+'%</span>');
+   const justSaved=!rehearsal&&!vault.issue&&performance.now()<autoHint;
+   $('#subCaption').classList.toggle('saved',justSaved);
+   $('#subCaption').title=justSaved?'已自动保存':tag;
+   updateBoards(s);drawCoach(s,force);
    if(force){
     office.dataset.skin=s.life.skin;
     office.classList.toggle('gaming',!!s.field.keeps[1]);office.classList.toggle('retroRig',!!s.field.keeps[12]);
-    const mail=s.life.journal.queue.filter(m=>m.state).length;
-    html('#badgeCard',art(profileIcon(s))+'<span><b>'+getRole(s)+'</b><small>'+(mail?mail+' 份返修':freePoints(s)?'技能点 +'+freePoints(s):TAGS[s.life.title])+' ›</small></span>');
     refreshProps();html('#termLink',art(WEEKS[weekId(s)][1])+WEEKS[weekId(s)][0]+' ›')}
  }
  if(v)$('#traffic i').style.transform='scaleX('+cap(warn?1-v.elapsed/v.warn:1-(v.elapsed-v.warn)/v.duration,0,1)+')';
@@ -4032,12 +4048,13 @@ function frame(now){
  request=0;
  if(!game||openPage||game.summary||game.story)return;
  let dt=(now-playLast)/1000;
- if(dt>1.2&&game.d.started){pause();return}
+ if(dt>1.2&&game.d.started&&!game.station?.intro){pause();return}
  playLast=now;
- dayTick(game,dt);
+ if(game.station?.intro)lessonTick(game,Math.min(.12,dt));else dayTick(game,dt);
  if(openPage||!game)return;
  if(pendingRepaint||displayKey!==String(game.d.app))openAppView();
  else updateOffice();
+ deliverAlerts();
  if(game.d.started&&now-lastBackup>5000)save();
  if(dirty&&now-lastBackup>400)save();
  request=requestAnimationFrame(frame)
@@ -4045,6 +4062,7 @@ function frame(now){
 function begin(s){
  stopLoop();game=s;home.hidden=true;office.hidden=false;gameRoot.dataset.scene='active';
  $('#toast').hidden=true;layer.hidden=true;openPage='';pageTab='';office.inert=false;home.inert=false;
+ mountStation(s);
  sound.connect();sound.music(true);sound.duck(s.d.phase!=='safe');
  refreshProps();openAppView();
  if(s.summary)showPanel('result');
@@ -4058,6 +4076,7 @@ function toHome(leaveAnyway=false){
  if(game&&!leaveAnyway&&!save()){
    confirmOp({name:'本局还没有保存成功',words:'可以先导出 JSON 留一份备份。',detail:'如果现在返回首页，本窗口还没有写入的进度将丢失。',yes:'仍然离开'},()=>toHome(true));return
  }
+ clearAlerts();clearGesture();endIntro();
  game=null;panelStack.length=0;infoBox=null;home.hidden=false;office.hidden=true;layer.hidden=true;home.inert=office.inert=false;
  gameRoot.dataset.scene='home';sound.music(false);sound.duck(false);openPage='';
  $('#toast').hidden=true;homeUI()
@@ -4067,6 +4086,9 @@ function toHome(leaveAnyway=false){
 const panelStack=[];
 let returnFocus=null,infoBox=null,cardURL='',inFile=false;
 const pages={
+ quick:['快捷菜单','a13'],catalog:['全部软件','a13',['全部','最近使用']],arrange:['桌面设置','a13'],programInfo:['软件说明','a0'],
+ road:['生涯路线图','h12'],weekGuide:['新生七日','h1'],adviser:['师姐来信','h1'],teachBack:['轮到你带新人','n0'],
+ inbox:['消息记录','a5'],payDetail:['收入明细','a12'],dayRecord:['今日记录','a0'],
  institute:['研究所管理','i0',['生涯','楼层','院务','开放日']],identity:['研究所门牌','i12'],unit:['房间','i1'],
  cohort:['研究生院','n0',['在读','招生','校友录']],visitDesk:['反向查岗','n1'],travel:['学术出差','o15',['路线','相册','美食','纪念品']],
  city:['城市手册','o12'],lensView:['胶片相机','u12'],boutique:['生活馆','j12',['珍藏','住所','伙伴','衣橱']],
@@ -4075,9 +4097,9 @@ const pages={
  review:['投稿信箱','a0',['选刊','审稿','影响力']],lab:['课题组经营','g14',['分工','交流','合作']],
  wardrobe:['个人装扮','h14',['头像','称号','主题']],medals:['成就清单','a11'],
  tackle:['钓鱼社','y7',['鱼饵','比赛']],species:['观察手记','a2'],contact:['同门私信','a5'],
- guide:['玩法说明','a0',['入门','桌面','成长','存档']],
+ guide:['研究生生存手册','a0',['入门','桌面','成长','存档']],
  pause:['暂停一下','a9'],slots:['存档管理','a15'],checkpoints:['恢复进度','a15'],
- confirm:['确认操作','a15'],goals:['今日记录','a0',['任务','状态','得分','校历']],
+ confirm:['确认操作','a15'],goals:['今日计划','a0',['任务','状态','得分','校历']],
  career:['我的研究所','a14',['生涯','课题','团队','巡查','资产']],
  shop:['摸鱼商店','a12',['工位','资产','补给']],
  room:['我的工位','a13',['物件','壁纸','鱼缸','装扮']],
@@ -4110,7 +4132,7 @@ function showPanel(name,tab=0,how='push'){
   if(panelStack.length>16)panelStack.shift()
  }
  if(how==='root')panelStack.length=0;
- stopLoop();openPage=name;pageTab=Number(tab)||0;
+ clearGesture();stopLoop();openPage=name;pageTab=Number(tab)||0;
  home.inert=true;office.inert=true;layer.hidden=false;layer.dataset.page=name;
  $('#toast').hidden=true;
  sound.duck(true);paintPanel(false);
@@ -4120,7 +4142,8 @@ function showPanel(name,tab=0,how='push'){
 function paintPanel(retain=true){
  if(!openPage)return;
  const [title,ico,tabs]=pages[openPage],s=game,old=retain?$('#content').scrollTop:0;
- const fn={institute:directorPanel,identity:identityPanel,unit:unitPanel,cohort:classPanel,visitDesk:studentPanel,travel:travelPanel,city:cityPanel,lensView:lensPanel,boutique:boutiquePanel,diary:diaryPanel,readTale:talePanel,printing:printPanel,life:lifePanel,skills:skillPanel,review:submissionPanel,lab:labPanel,wardrobe:wardrobePanel,medals:medalPanel,tackle:tacklePanel,species:speciesPanel,contact:contactPanel,guide:guidePanel,pause:pausePanel,slots:slotPanel,checkpoints:pastPanel,confirm:confirmPanel,goals:taskPanel,career:careerPanel,
+ if(s)stationOf(s);
+ const fn={quick:pocketPanel,catalog:catalogPanel,arrange:arrangePanel,programInfo:programPanel,road:roadPanel,weekGuide:weekPanel,adviser:advicePanel,teachBack:tutorPanel,inbox:inboxPanel,payDetail:payPanel,dayRecord:dayRecordPanel,institute:directorPanel,identity:identityPanel,unit:unitPanel,cohort:classPanel,visitDesk:studentPanel,travel:travelPanel,city:cityPanel,lensView:lensPanel,boutique:boutiquePanel,diary:diaryPanel,readTale:talePanel,printing:printPanel,life:lifePanel,skills:skillPanel,review:submissionPanel,lab:labPanel,wardrobe:wardrobePanel,medals:medalPanel,tackle:tacklePanel,species:speciesPanel,contact:contactPanel,guide:guidePanel,pause:pausePanel,slots:slotPanel,checkpoints:pastPanel,confirm:confirmPanel,goals:taskPanel,career:careerPanel,
    shop:shopPanel,room:roomPanel,ach:prizePanel,seeds:seedPanel,atlas:atlasPanel,mailcard:mailcardPanel,finale:finalePanel,ponds:pondPanel,story:storyPanel,result:resultPanel,ending:endingPanel,card:postcardPanel}[openPage];
  const result=fn(s,pageTab);
  setText('#panelName',result.heading||title);html('#panelIcon',art(ico));
@@ -4149,7 +4172,7 @@ function closePanel(){
   const pop=panelStack.pop();showPanel(pop.name,pop.tab,'back');$('#content').scrollTop=pop.y
  }else endPanel()
 }
-function pause(){if(game&&!openPage)showPanel('pause')}
+function pause(){if(game&&!openPage){if(game.station?.intro){actualSave();return}showPanel('pause')}}
 function modeButtons(s){
  return '<div class="picks">'+modeNames.map((n,i)=>btn(n,'mode',i,i===s.mode?'mint':'')).join('')+'</div>'+
    note(['预警宽松，前三天各送一次保护。做不完任务也能正常下班。','查岗时自动切论文，爱心不会减少。绿灯后会自动返回原来的娱乐软件。','预警更短，查岗更频繁。可以随时换回轻松模式。'][s.mode])
@@ -4158,8 +4181,8 @@ function pausePanel(s){
  return popup(headerTip('l13','第 '+s.day+' 天　'+clockAt(s.d.t,s.d),'所有计时都已暂停。'+(vault.persistent&&!vault.issue?'进度已在本机保存。':'建议导出进度。'))+
  sub('难度','切换不丢进度')+modeButtons(s)+
  '<div class="pauseActions">'+btn(art('a15')+'存档管理','slots')+
- btn('<canvas class="ico"></canvas><span>声音</span>','sound','','audio')+btn(art('a0')+'玩法说明','guide')+btn(art('a14')+'回到首页','home')+'</div>'+sub('游玩偏好')+
-    '<div class="preferences">'+
+ btn('<canvas class="ico"></canvas><span>声音</span>','sound','','audio')+btn(art('h1')+'生存手册','guide')+btn(art('a14')+'回到首页','home')+'</div>'+sub('游玩偏好')+
+    '<div class="preferences">'+adviceToggle(s)+
     rowBox('','背景音乐','可单独关闭配乐，保留提示音。',btn(sound.tunes?'已开启':'已关闭','music','',sound.tunes?'mint':''))+
     rowBox('','熟悉的剧情沿用上次选择','第一次遇见的剧情仍会停下来。',btn(s.repeatChoice?'已开启':'已关闭','use','repeatChoice',s.repeatChoice?'mint':''))+
     rowBox('','到点自动下班','研一 17:00，研二起 21:00，自动结算工资。',btn(s.life.clockOut?'已开启':'已关闭','clockOut','',s.life.clockOut?'mint':''))+
@@ -4174,13 +4197,13 @@ const APP_GUIDES=[
 ];
 function guidePanel(s,i){
  let body='';
- if(i===0)body=headerTip('l13','今天几点下班，自己定','研一 09:00–21:00，17:00 可下班。研二起 09:00–23:00，21:00 可下班。每秒过 4 个游戏分钟，打开第一款软件开始计时。')+
+ if(i===0)body=guideTools(s)+headerTip('l13','今天几点下班，自己定','研一 09:00–21:00，17:00 可下班。研二起 09:00–23:00，21:00 可下班。每秒过 4 个游戏分钟，打开第一款软件开始计时。')+
  rowBox('a2','① 打开娱乐软件','钓鱼、合成奶茶、午睡等都能累计摸鱼时间。桌面、论文和跑数据不计入。')+
  rowBox('a0','② 黄灯切论文，绿灯再回来','按空格或点黄色「切论文」。红灯时等导师离开，绿灯再按一次，回到刚才的软件。')+
  rowBox('a9','③ 看顶部闪电安排休息','一直工作会消耗精力。摸鱼能慢慢回满，午睡恢复更快。后台跑数据不会额外扣精力。')+
- rowBox('a11','④ 到点就能下班','从下方「任务」领工资，也能继续到关门。摸满 12 小时获最高评级 SSS。被发现三次会提前结算，保留收获。')+
+ rowBox('a11','④ 到点就能下班','点下方「下班」结算工资，也能继续到关门。摸满 12 小时获最高评级 SSS。被发现三次会提前结算，保留收获。')+
  note('点右上角暂停，可改「悠闲」自动切屏，或开启到点下班。点橘猫头像可选技能、约同门、装扮工位。','notice');
- if(i===1)body=note('点桌面上的「更多游戏」打开休闲桌面。黄点对应可选任务，× 或底部「桌面」可切换软件。')+
+ if(i===1)body=note('左右滑动或点分类换页，星标对应可选任务。右键或长按图标查看玩法、固定常用，按住拖动可排序。任务栏能打开全部软件和最近使用。')+
  grid(APPS.map((app,id)=>rowBox(appArt(id),app,APP_GUIDES[id])),'guideList');
  if(i===2)body=headerTip('g15','三条成长线，共享一份生涯','三线达成后开启院士四章，主线约 30 小时。按实际游玩推进，可随时存档。')+
  rowBox('g12','财富积累','收工资，卖鱼，投资房产。让资产和经营收入一起增长。')+rowBox('a0','科研晋升','阅读、跑数据、合作投稿。声望和论文达到门槛后，结算时自动晋升。')+
@@ -4191,7 +4214,7 @@ function guidePanel(s,i){
  rowBox('u12','旅途与生活','去研究所查看出差路线、生活馆和纪念册。在相册里找小橘，集齐 50 张照片。游戏掌机还能解锁推箱猫。')+
  rowBox('n0','每年都有新同学','青年导师接管实验室后可反复招生。到学生工位反向查岗，邀请一起钓鱼，毕业后查看校友来信。')+
  
- note('每 7 个游戏日有组会和新的校园活动。在任务的「校历」页查看纪念章、解锁四季壁纸。结局后仍可继续收集。');
+ note('每 7 个游戏日有组会和新的校园活动。在「今日计划 → 校历」查看纪念章、解锁四季壁纸。结局后仍可继续收集。');
  if(i===3)body=headerTip('a15','存档留在当前浏览器','开局、关键操作、结算和离开时保存，游戏中约每 5 秒再保存一次。')+
  rowBox('a9','随时中断','打开面板、切到后台都会暂停。离开期间没有扣心、收益或离线倒计时。')+
  rowBox('a15','三个独立档位','存档管理可手动备份、回退或导出 JSON。读取旧进度前会保留当前快照。')+
@@ -4205,6 +4228,7 @@ function taskPanel(s,i){
  let body='';
  if(i===0){
   body=shiftIntro(s)+pinStatus(s)+
+    duo(btn('生涯路线图','road'),btn('新生七日','weekGuide'))+
     sub('可选任务',taskN(d)+' / 3　每项 '+payPerQuest(s)+' 币')+
     d.tasks.map(id=>{
      const [label,key,target]=TASKS[id],a=HOT[id],done=taskDone(d,id),v=(key==='slack'?d.slack:key==='work'?d.work:d.m[key]||0);
@@ -4240,7 +4264,7 @@ function careerPanel(s,i){
    const up=ROLES[s.level+1];
    b=headerTip(profileIcon(s),getRole(s)+'　·　第 '+s.day+' 天',up?'下一阶段　'+up[0]:'已晋升院士，继续经营你的研究所。',tag('第 '+(s.level+1)+' / 8 阶','navy'))+
    (up?progress('生涯声望',s.xp,up[1],'sunny')+progress('累计论文',s.papers,up[2],'')+note(up[3]+' 达到两项要求后，下班时晋升。'):'')+
-   fieldLinks(s)+dashboardLinks(s)+sub('生涯目标',g.filter(Boolean).length+' / 3')+
+   duo(btn('生涯路线图','road','','mint'),btn('生存手册','guide'))+fieldLinks(s)+dashboardLinks(s)+sub('生涯目标',g.filter(Boolean).length+' / 3')+
    rowBox('g12','财富自由','总资产 '+tiny(wealth(s))+' / 100 万　·　日收入 '+money(passive(s))+' / 500',g[0]?tag('达成','green'):btn('资产','tab',4))+
    rowBox('a0','科研登顶',getRole(s)+' / 院士　·　论文 '+s.papers+' / 100 篇',g[1]?tag('达成','green'):btn('课题','tab',1))+
    rowBox('g15','研究帝国','工位物件 '+gearN(s)+' / 12　团队 '+teamN(s)+' / 4<br>接管实验室 '+(s.own.lab?'✓':'○')+'　校级研究院 '+(s.own.dome?'✓':'○')+'<br>声望 '+money(s.xp)+' / 32,000',g[2]?tag('达成','green'):btn('经营','tab',2))+
@@ -4363,8 +4387,8 @@ function prizePanel(s,i){
  }
  if(i===4){
   b=headerTip('a15','在这里度过了 '+Math.floor(s.elapsed/3600)+' 小时 '+Math.floor(s.elapsed/60%60)+' 分','累计游戏内摸鱼 '+timeText(s.stats.slack)+'。只计算游戏实际运行时间。')+
-    cuts([['总收入',tiny(s.stats.earned)],['查岗通过',s.stats.evade],['跑酷纪录',s.stats.runBest+' 米'],['合成次数',s.stats.mix],['分析数据',s.stats.data+' 组'],['极限切屏',s.stats.close],['组会',s.stats.meet+' 次'],['参加基金',s.stats.grant+' 次']])+
-    sub('休闲桌面','已收集 '+(countKinds(s.extra.farm.found)+countKinds(s.extra.diner.found)+countKinds(s.extra.photo.taken))+' / 32 种')+
+    cuts([['总收入',tiny(s.stats.earned)],['自行通过查岗',s.stats.evade],['跑酷纪录',s.stats.runBest+' 米'],['合成次数',s.stats.mix],['分析数据',s.stats.data+' 组'],['极限切屏',s.stats.close],['组会',s.stats.meet+' 次'],['参加基金',s.stats.grant+' 次']])+
+    sub('休闲收藏','已收集 '+(countKinds(s.extra.farm.found)+countKinds(s.extra.diner.found)+countKinds(s.extra.photo.taken))+' / 32 种')+
     cuts([['作物收获',s.extra.farm.count+' 株'],['翻牌通关',s.extra.memory.wins+' 局'],['打捞宝物',s.extra.dive.total+' 件'],['接通灯串',s.extra.net.wins+' 组'],['食堂出餐',s.extra.diner.served+' 份'],['校园摄影',s.extra.photo.shots+' 张'],['充分休息',s.extra.breaks+(d.done?0:d.breaks)+' 次'],['学生毕业',grads(s)+' 人']])+
     sub('本周小结','第 '+Math.ceil(s.day/7)+' 周')+
     note('达标 '+s.week.wins+' 天　·　发表 '+s.week.papers+' 篇　·　收入 '+money(s.week.income)+' 币')+
@@ -4426,6 +4450,7 @@ function festivalPanel(s){
    }).join('')+'</div>').join('');
  return popup(body,btn('查看壁纸','papersWall')+resumePanel())
 }
+
 /* All of these panels suspend timers, including the camera and the garden. */
 function seedPanel(s){
  const f=s.extra.farm;
@@ -4767,7 +4792,8 @@ function fishScreen(s){
  const name=success?(w.gloss?'✦ ':'')+FISH[k]+' · '+TIERS[typeOf[k]]:null;
  const next=success?name:['水面平静，试试手气','浮标动了再收竿','在绿色区域内收竿','溜走了，再试一次'][phase];
  const seen=s.catches.filter(Boolean).length;
- const detail=success&&w.last?(w.pb?'新纪录　':w.novel?'新图鉴　':'')+tagWeight(w.last)+'　·　'+seen+' / 100':
+ const detail=success&&w.last?(w.novel?'新图鉴　':w.pb?'新纪录　':'')+tagWeight(w.last)+' · '+seen+'/100'+
+  (Number.isInteger(w.lastPay)&&w.lastPay>0?'　+'+w.lastPay+' 币':''):
     '连钓 '+f.streak+' 条　·　图鉴 '+seen+' / 100';
  const display=success?'<button class="catchButton" data-act="fishLog" data-n="'+k+'" aria-label="查看鱼获">'+
     art(fishIcon(k),'catchShow'+(w.gloss?' goldfish':''))+'</button>':phase?'<span class="buoy '+(ownsGift(s,10)?'pearlFloat ':'')+(phase===2?'dip':'')+'">'+art('l15')+'</span>':'';
@@ -4996,21 +5022,7 @@ function reportExtras(s){
 function reportTitle(r){
  return r.win?'顺利下班！':r.reason==='caught'?'下次藏好一点':'今天辛苦啦'
 }
-function resultPanel(s){
- const r=s.summary;
- let b='<section class="resultBanner '+(r.win?'won':'')+'"><span class="rating">'+r.rank+'</span><div><h3>'+reportTitle(r)+'</h3><p>第 '+r.day+' 天　·　'+clockAt(r.t,s.d)+'</p></div><strong>'+r.points+' <small>/ 1000</small></strong></section>'+
- cuts([['带薪摸鱼',hm(minOf(r.slack))],['今日收入','+'+tiny(r.earned)],['生涯声望','+'+r.honors],['查岗通过',r.evades+' 次']])+
- (r.term?note('在岗 '+timeText(r.t)+'　·　摸鱼占比 '+percentSlacking(s.d)+'%　·　科研 '+timeText(s.d.work)+(r.rank==='SSS'?'　·　带薪摸鱼之神！':''),'notice'):'')+
- rowBox(r.win?'t2':'t1','导师评语',cleanText(r.comment))+
- reportExtras(s)+
- sub('收入明细','单位 · 摸鱼币')+
- '<div class="payslip">'+[['基本工资',r.base],['绩效奖励',r.perf],['任务奖励',r.quest],['经营收益',r.interest+(r.campus?.stipend||0)],['活动、论文与成就等',r.earned-r.base-r.perf-r.quest-r.interest-(r.campus?.stipend||0)],['合计',r.earned]].map(([label,v])=>sideline(label,'+'+money(v))).join('')+'</div>'+
-    note('今日摸到 '+r.fish+' 条鱼，发表 '+r.papers+' 篇论文，极限切屏 '+r.clutch+' 次。'+(r.win?'连续摸鱼下班 '+s.stats.streak+' 天。':'钱和科研进度都已保留。'))+
-    (s.d.workPeak>=2*HOUR?note('最长连续工作 '+timeText(s.d.workPeak)+'　·　充分休息 '+s.d.breaks+' 次　·　剩余精力 '+Math.floor(s.energy)):'')+
-    (r.reason==='caught'?note('明天想玩轻松点，点击右上角暂停，选择「悠闲」。','notice'):'');
- let end=s.final&&!s.finalSeen||s.extra.show.complete&&!s.extra.show.seen;
- return popup(b,btn('回首页','home')+btn('晒战绩','postcard','','mint')+btn(end?'查看结局':'下一天','next','','yellow'),r.weekly?'今日下班 · 组会周报':'今日下班报告')
-}
+function resultPanel(s){return gradeSheet(s)}
 function wrapLine(g,text,x,y,width,height,max=2){
  let line='',lines=[];
  for(let ch of String(text)){
@@ -5038,7 +5050,7 @@ function makePostcard(s){
  text('今日得分　'+r.points+' / 1000',122,612,37,'#176178');
  box(583,406,250,213,'#233c69');text(r.rank,708,555,r.rank==='SSS'?94:117,'#ffdc50','center');
  for(let k=0;k<39;k++)fill(106+k*19,665,11,4,'#94adba');
- const values=[['摸鱼币','+'+tiny(r.earned)],['查岗通过',r.evades+' 次'],['今日鱼获',r.fish+' 条'],['生涯声望','+'+r.honors]];
+ const values=[['摸鱼币','+'+tiny(r.earned)],['查岗通过',safeVisits(s)+' 次'],['今日鱼获',r.fish+' 条'],['生涯声望','+'+r.honors]];
  values.forEach(([label,value],i)=>{let x=194+i*190;text(label,x,737,29,'#405e7a','center');text(value,x,797,39,ink,'center')});
  box(314,880,535,189,'#d6f2ff');text('导师评语',352,938,29,'#2861a2');
  text('',0,0,32);wrapLine(g,r.comment,352,988,468,43,2);
@@ -5170,6 +5182,11 @@ function identityPanel(s){
   sub('配色')+'<div class="picks">'+DECORS.map((n,j)=>btn(n,'colour',j,f.decor===j?'mint':'')).join('')+'</div>',footBack('完成'))
 }
 function classPanel(s,i){
+ const body=classOverview(s,i);
+ if(!i&&director(s))body.body=rowBox('h5','学弟的第一天',s.station?.mentor?'小周又捎来了一封信。':'「老师，五点了，我能走了吗？」',btn(s.station?.mentor?'回顾':'回信','teach','','mint'))+body.body;
+ return body
+}
+function classOverview(s,i){
  const c=faculty(s),free=seats(s)-c.pupils.length,able=director(s);
  let body=headerTip('n0',i===2?'校友录 · '+graduateCount(s)+' 位':'研究生院 · '+c.pupils.length+' / '+seats(s)+' 名在读',
   able?'学生每天自主积累学分。到 100 分时毕业，下班后收到一封信。':'青年导师接管实验室即可招生，第一名新生免培养费。',btn(able?'扩招':'去建所','affairs'));
@@ -5224,7 +5241,6 @@ function newsFromField(s){
  f.prize.forEach((day,j)=>{if(day===s.day)news+=rowBox('j11',HONOURS[j][0],'荣誉证书已放入纪念册。','','earned')});
  return news
 }
-
 
 /* Four hand-framed scenes per sheet. Share a tile between the city map,
    the camera, wallpaper and the printable travel album. */
@@ -5567,6 +5583,803 @@ function directorDispatch(k,n){
 }
 
 
+/* A desk belongs to one save. Only a newly created slot opts into the
+   opening story. Practice runs never bind the temporary player to a slot. */
+const FIRST_ICONS=[2,4,3,0,1,9];
+const DESK_GROUPS=[
+ ['常用','a11',[]],
+ ['科研','a0',[0,1,18,19,22,26]],
+ ['娱乐','a3',[2,3,4,13,14,15,25]],
+ ['生活','a8',[9,8,12,16,17,6,10,11]],
+ ['社交','a5',[5,21,20,27]],
+ ['理财','a7',[7,23,24]]
+];
+const SHORTCUTS=[
+ ['投稿信箱','a0','journalDesk','选择期刊、附上数据样本，查看审稿进展。'],
+ ['我的课题','a1','research','换课题，看看距离发表下一篇论文还有多远。'],
+ ['技能树','h15','perks','用技能点学习新能力，可以免费重置。'],
+ ['同门私信','h1','friends','给同门回信，增进感情。'],
+ ['课题组','g14','program','安排组会、助理与学生分工。'],
+ ['购置资产','g12','assets','置办房产和设备，增加固定收入。'],
+ ['我的资产','a12','netWorth','查看资产明细、持仓和每日固定收入。'],
+ ['推箱猫','j12','playMachine','把所有箱子推到目标点。购买游戏掌机后解锁。'],
+ ['学术出差','o15','travel','查看八城路线和当地钓场，博士生起可出发。'],
+ ['成就簿','a11','ach','查看收藏目标，追踪一项成就。']
+];
+const deskName=i=>i<18?APPS[i]:SHORTCUTS[i-18][0];
+const deskArt=i=>i<18?appArt(i):SHORTCUTS[i-18][1];
+const deskHelp=i=>i<18?APP_GUIDES[i]:SHORTCUTS[i-18][3];
+const canLaunch=(s,i)=>i!==25||!!s.field.keeps[0];
+const freshStation=(s,novice=false)=>({
+ v:1,intro:novice?1:0,novice,tab:!novice&&s.screen?3:0,day:s.day,visit:0,mentor:0,
+ pins:[...FIRST_ICONS],order:DESK_GROUPS.flatMap(x=>x[2]),recent:[],known:s.seen.flatMap((v,i)=>v?[i]:[]),
+ log:[],unread:0,dismissed:0,advice:true,compact:false
+});
+let rehearsal=null,coachTarget='',activeTip='',cachedBoards='',hudCounters=null;
+function stationOf(s){
+ const p=s.station||(s.station=freshStation(s));
+ if(p.day!==s.day){
+   p.day=s.day;p.log=[];p.unread=0;p.intro=0;
+   if(s===game)clearAlerts();
+ }
+ return p
+}
+function mountStation(s){
+ const p=stationOf(s);
+ cachedBoards='';hudCounters=null;activeTip='';coachTarget='';
+ clearAlerts();endIntro();clearGesture();
+ if(p.intro&&!lessonValid(s))p.intro=0;
+ if(p.intro>=5)p.tab=0;
+ if(p.intro===5&&!p.pins.includes(2))p.pins=[...FIRST_ICONS]
+}
+function rememberProgram(s,n){
+ if(n<0||n>27)return;
+ const p=stationOf(s);
+ if(!p.known.includes(n))p.known.push(n);
+ p.recent=[n,...p.recent.filter(k=>k!==n)].slice(0,6)
+}
+function stationSession(s,fresh=false){
+ s.station=freshStation(s,fresh);return s
+}
+function openShortcut(s,id){
+ if(!canLaunch(s,id)){showPanel('boutique');return}
+ if(id<18){
+   if(id===3)s.field.puzzle.on=false;
+   doSwitch(id);return
+ }
+ rememberProgram(s,id);
+ if(id===25){s.field.puzzle.on=true;s.run.running=false;doSwitch(3);return}
+ const k=SHORTCUTS[id-18][2];
+ if(k==='netWorth')showPanel('career',4);
+ else dispatchAction(k,'');
+ actualSave()
+}
+function courseName(s){
+ const up=ROLES[s.level+1];
+ return up?'晋升'+up[0]:s.final?chapterName(s):'达成三线目标'
+}
+function boardInfo(s){
+ const up=ROLES[s.level+1],p=s.extra.show.points;
+ if(up)return [courseName(s),[['声望',s.xp,up[1]],['论文',s.papers,up[2]]]];
+ if(!s.final)return ['三线成长',[['目标',goals(s).filter(Boolean).length,3],['声望',s.xp,32000]]];
+ const phase=phaseNow(s),ch=CHAPTERS[phase];
+ return ch?[ch[0],[['进度',p-ch[1],ch[2]-ch[1]],['事项',unlockedCount(s,phase),3]]]:
+   ['自由经营',[['成就',sum(s.badges),200],['鱼种',kindsTotal(s),100]]]
+}
+function updateBoards(s){
+ const d=s.d,p=stationOf(s),ready=canLeave(d);
+ const info=boardInfo(s),key=JSON.stringify([s.day,s.level,ready,d.tasks,d.completed,info,p.unread]);
+ if(cachedBoards!==key){
+  cachedBoards=key;
+  setText('#shiftGoal',ready?'到点啦，去领工资':leaveAt(d)+' 可下班');
+  setText('#taskBonus','可选任务　'+taskN(d)+' / 3');
+  setText('.slipLink','每项 +'+payPerQuest(s)+' 币　›');
+  html('#questList',d.tasks.map(id=>{
+    const done=taskDone(d,id);
+    return '<span class="'+(done?'done':'')+'"><i>'+(done?'✓':'')+'</i>'+TASKS[id][0]+'</span>'
+  }).join(''));
+  setText('#briefPlan',ready?'下班':'计划');
+  const [title,stats]=info;
+  html('#upCard','<strong>'+title+' <small>›</small></strong>'+stats.map(([t,a,b])=>
+    '<span>'+t+' <b>'+tiny(Math.floor(a))+' / '+tiny(b)+'</b></span>'+track(a,b)).join(''));
+  const dot=$('#unread');dot.hidden=p.unread===0;setText(dot,p.unread>9?'9+':p.unread);
+  $('#inboxKey').ariaLabel=p.unread?'消息记录，'+p.unread+' 条未读':'消息记录';
+ }
+ $('#shiftFill').style.transform='scaleX('+Math.min(1,d.t/shift(d).min)+')';
+ $('#shiftFill').parentElement.classList.toggle('ready',ready);
+ const face=profileIcon(s),role=getRole(s);
+ if($('#badgeCard').dataset.person!==face+role){
+    $('#badgeCard').dataset.person=face+role;
+    html('#badgeCard',art(face)+'<span><b>'+role+'</b><small>我的校园 ›</small></span>')
+ }
+ $('#badgeCard').classList.toggle('mailWaiting',s.life.journal.queue.some(m=>m.state));
+ const current=[s.cash,Math.floor(s.energy)];
+ if(hudCounters&&!openPage&&d.phase==='safe'&&!p.intro&&!reducedMotion()){
+   for(let i=0;i<2;i++)if(hudCounters[i]<current[i]){
+      const el=$(i?'#energyValue':'#coins');
+      if(el.animate)el.animate([{transform:'scale(1)'},{transform:'scale(1.13)',color:'#faffb3'},{transform:'scale(1)'}],{duration:290})
+   }
+ }
+ hudCounters=current
+}
+const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function shortHint(s,pinned){
+ const d=s.d,p=stationOf(s),atDesk=d.app===DESK;
+ if(d.phase==='check')return '';
+ if(d.phase==='warn')return !liveApp(s)?'已经安全 · 等绿灯':s.mode===1?'悠闲模式会帮你切换':'点「切论文」或按空格';
+ if(!d.started)return leaveAt(d)+' 可下班 · '+clockAt(shift(d).end,d)+' 关门';
+ if(canLeave(d))return (fullSlack(d)?'已达 SSS · ':'')+'可下班 · '+clockAt(shift(d).end,d)+' 关门';
+ if((d.app===0||d.app===1)&&s.energy<25)return '精力低 · 点这里休息';
+ if(d.noticeText&&d.bonusTime>d.t)return d.noticeText;
+ if(d.trip>d.t)return '剩余 '+Math.ceil((d.trip-d.t)*4)+' 分钟';
+ if((d.app===0||d.app===1)&&d.workChain>=2*HOUR)return '已经工作 '+timeText(d.workChain)+' · 去休息';
+ if(d.app===0&&s.day<=3)return '点「继续摸鱼」回到刚才的游戏';
+ if(d.app===1&&d.job>0)return '数据会在后台继续跑';
+ if(d.jobReady)return '数据已就绪 · 去归档';
+ if(d.shift===2)return '旧档过渡 · 明天换新班表';
+ if(s.day===1&&d.vCount===0&&!atDesk)return '黄灯切论文，绿灯再回来';
+ if(pinned&&!atDesk)return pinned;
+ return leaveAt(d)+' 可下班 · '+(atDesk?'星标是可选任务':'摸鱼占比 '+percentSlacking(d)+'%')
+}
+function pocketPanel(s){
+ return popup('<div class="pocketGrid">'+[
+ ['a12','商店','shop'],['a11','成果','ach'],['a13','我的工位','room'],['h10','我的校园','life'],
+ ['h12','生涯路线','road'],['h1','生存手册','guide'],['a5','消息记录','inbox'],['a15','存档管理','slots']
+ ].map(([artId,label,action])=>btn(art(artId)+label,action)).join('')+'</div>',resumePanel())
+}
+function openTodayHint(s){
+ const d=s.d;
+ if(d.phase==='warn'){if(liveApp(s))togglePaper();return}
+ if(canLeave(d)||!d.started)showPanel('goals');
+ else if((d.app===0||d.app===1)&&(s.energy<25||d.workChain>=2*HOUR))showPanel('goals',1);
+ else if(d.jobReady)doSwitch(1);else showPanel('goals')
+}
+function stationAction(k,n,b){
+ if(welcomeAction(k,n))return true;
+ if(!game)return false;
+ if(desktopAction(k,n,b)||guideAction(k,n)||bulletinAction(k,n))return true;
+ if(k==='todayHint'){openTodayHint(game);return true}
+ if(k==='moreDesk'){showPanel('quick');return true}
+ return false
+}
+
+/* Desktop pages share a stable numeric catalog. Changing order never changes
+   the game ids used by the task list, old saves or keyboard shortcuts. */
+const catalogPage=(s,i)=>{
+ const p=stationOf(s);
+ return (i===0?p.pins:p.order.filter(n=>DESK_GROUPS[i][2].includes(n))).filter(n=>canLaunch(s,n))
+};
+const isNewIcon=(s,n)=>!s.station.known.includes(n)&&
+  ((n===25&&s.field.keeps[0])||(n===26&&s.level>=3)||(n===22&&s.own.lab)||(n===8&&s.own.pet));
+function deskTaskSet(s){
+ const ids=s.d.tasks.filter(id=>!taskDone(s.d,id)).map(id=>HOT[id]);
+ return new Set(ids.filter(n=>n>=0))
+}
+function badgeSymbol(s,n,tasks){
+ return isNewIcon(s,n)?'<i class="freshApp">NEW</i>':tasks.has(n)?'<i class="dailyStar" aria-label="可选任务">★</i>':''
+}
+function deskWallpaper(s){
+ return s.field.abroad.wall>=0?sceneView(s.field.abroad.wall,'photoDesk'):s.life.theme?lifeWallpaper(s):s.wall>=7?scenicWall(s.wall-7):s.wall>=3?'<div class="campus term'+(s.wall-3)+'"></div>':''
+}
+function desktopView(s){
+ const p=stationOf(s),x=p.tab,list=catalogPage(s,x),tasks=deskTaskSet(s);
+ const tabs=DESK_GROUPS.map(([name,ico],i)=>{
+    const has=catalogPage(s,i).some(j=>tasks.has(j)||isNewIcon(s,j));
+    return '<button data-act="catalog" data-n="'+i+'" aria-pressed="'+(i===x)+'" class="'+(i===x?'chosen':has?'marked':'')+'">'+
+      (i===0?'<b>★</b>':'')+name+'</button>'
+ }).join('');
+ const launch=list.map(n=>'<button class="launcher" data-appid="'+n+'" data-act="'+(n<18?'app':'shortcut')+'" data-n="'+n+
+    '" aria-label="'+deskName(n)+(tasks.has(n)?'，今日可选任务':'')+'" title="'+deskName(n)+' · '+deskHelp(n)+'">'+
+    '<i class="iconPlate">'+art(deskArt(n))+badgeSymbol(s,n,tasks)+'</i><span>'+deskName(n)+'</span></button>').join('');
+ const recent=p.recent.filter(n=>!list.includes(n)&&canLaunch(s,n)).slice(0,3);
+ return '<section class="wall osWall'+(p.compact?' plainIcons':'')+'">'+deskWallpaper(s)+
+  '<div class="deskTabs" aria-label="桌面分类">'+tabs+'</div>'+
+  '<div class="osSpace"><div class="launchers" data-size="'+list.length+'" data-cols="'+(list.length<=6?3:4)+'">'+launch+'</div></div>'+
+  '<div class="deskBar"><button data-act="catalogAll" class="allKey"><i></i>全部软件</button>'+
+  '<button data-act="recents">最近</button><span class="recentIcons">'+recent.map(n=>'<button data-act="shortcut" data-n="'+n+'" aria-label="'+deskName(n)+'" title="'+deskName(n)+'">'+art(deskArt(n))+'</button>').join('')+'</span>'+
+  '<button data-act="deskArrange" class="arrangeKey">'+art('a13')+'桌面设置</button></div></section>'
+}
+function catalogButtons(s,list){
+ const tasks=deskTaskSet(s);
+ return '<div class="appTray">'+list.map(n=>'<button class="trayIcon" data-act="shortcut" data-appid="'+n+'" data-n="'+n+'"><i class="iconPlate">'+art(deskArt(n))+badgeSymbol(s,n,tasks)+'</i><span>'+deskName(n)+'</span></button>').join('')+'</div>'
+}
+function catalogPanel(s,tab){
+ const p=stationOf(s);
+ if(tab===1){
+  const list=p.recent.filter(n=>canLaunch(s,n));
+  return popup(list.length?catalogButtons(s,list):headerTip('a13','第一次来？','打开过的软件会出现在这里，最多显示六个。'),
+    footBack()+btn('全部软件','allTab',0,'mint'))
+ }
+ return popup(DESK_GROUPS.slice(1).map(([name],i)=>'<section class="drawerRow">'+sub(name)+catalogButtons(s,catalogPage(s,i+1))+'</section>').join(''),
+    footBack()+btn('整理常用','deskArrange','','mint'))
+}
+function moveIcon(s,id,to){
+ const p=stationOf(s),list=catalogPage(s,p.tab);
+ if(!list.includes(id)||!list.includes(to)||id===to)return false;
+ const order=p.tab===0?p.pins:p.order;
+ const next=list.slice();next.splice(list.indexOf(id),1);next.splice(list.indexOf(to),0,id);
+ let j=0;
+ for(let i=0;i<order.length;i++)if(list.includes(order[i]))order[i]=next[j++];
+ return true
+}
+function pinChange(s,n){
+ const p=stationOf(s),i=p.pins.indexOf(n);
+ if(i===-1){
+    if(p.pins.length>=8){showToast('常用有 8 个位置，先移除一个吧');return false}
+    p.pins.push(n)
+ }else{
+    if(p.pins.length===1){showToast('至少留一个常用图标');return false}
+    p.pins.splice(i,1)
+ }
+ return true
+}
+
+let deskGesture=null,ignoreClickUntil=0;
+function clearGesture(){
+ const g=deskGesture;if(!g)return;
+ clearTimeout(g.timeout);g.el?.classList.remove('holding');g.target?.classList.remove('dropOver');g.ghost?.remove();
+ if(g.host?.hasPointerCapture(g.id))g.host.releasePointerCapture(g.id);
+ deskGesture=null
+}
+function iconInfo(el){
+ if(el&&game&&!game.station.intro){
+    const id=Number(el.dataset.appid);
+    if(game.station.order.includes(id))showPanel('programInfo',id)
+ }
+}
+function bindDesktop(){
+ const wall='.osWall',who='[data-appid]';
+ document.addEventListener('contextmenu',e=>{
+   const el=e.target.closest(who);if(!el||!game||game.station.intro)return;
+   e.preventDefault();clearGesture();iconInfo(el)
+ });
+ document.addEventListener('click',e=>{
+   if(e.detail>0&&performance.now()<ignoreClickUntil&&e.target.closest('#deskapp,.appTray')){e.stopImmediatePropagation();e.preventDefault()}
+ },true);
+ document.addEventListener('pointerdown',e=>{
+   if(!game||!e.isPrimary||game.station.intro||e.button!==0)return;
+   const afterSwipe=e.pointerType==='touch'&&performance.now()<ignoreClickUntil;
+   ignoreClickUntil=0;
+   const host=e.target.closest(wall),el=e.target.closest(who);
+   if(!host&&!el||host&&openPage||!host&&openPage!=='catalog')return;
+   clearGesture();
+   const g=deskGesture={host,el,x:e.clientX,y:e.clientY,id:e.pointerId,touch:e.pointerType==='touch',
+      retap:afterSwipe&&host?e.target.closest('button'):null};
+   if(el)g.timeout=setTimeout(()=>{
+     if(deskGesture!==g||!el.isConnected)return;
+     g.held=true;el.classList.add('holding')
+   },410);
+ });
+ document.addEventListener('pointermove',e=>{
+   const g=deskGesture;if(!g||e.pointerId!==g.id)return;
+   const dx=e.clientX-g.x,dy=e.clientY-g.y;
+   if(!g.ghost&&Math.hypot(dx,dy)<10)return;
+   g.retap=null;
+    if(!g.host){clearGesture();return}
+   if(!g.host.isConnected||openPage||game.d.phase!=='safe'){clearGesture();return}
+   clearTimeout(g.timeout);
+   if(g.el&&(g.held||!g.touch)){
+     if(!g.ghost){
+       g.ghost=document.createElement('div');g.ghost.className='dragIcon';
+       g.ghost.innerHTML=art(deskArt(+g.el.dataset.appid));
+       document.body.append(g.ghost);g.host.setPointerCapture(g.id);
+       g.el.classList.add('holding')
+     }
+     g.ghost.style.left=e.clientX+'px';g.ghost.style.top=e.clientY+'px';
+     g.target?.classList.remove('dropOver');
+     g.target=document.elementFromPoint(e.clientX,e.clientY)?.closest('.launcher');
+     if(g.target!==g.el)g.target?.classList.add('dropOver')
+   }else if(Math.abs(dx)>Math.abs(dy)*1.35)g.slide=true
+ });
+ document.addEventListener('pointerup',e=>{
+   const g=deskGesture;if(!g||e.pointerId!==g.id)return;
+   const dx=e.clientX-g.x;
+   clearGesture();
+   if(!game||game.station.intro||!g.host&&!g.held)return;
+   // A quick tap after a swipe may deliver pointerup but no click.
+    // Accept it only on the original button, with no drag or extra movement.
+    if(g.retap&&!g.held&&!g.ghost&&!g.slide&&g.retap.isConnected&&
+       Math.hypot(dx,e.clientY-g.y)<10&&g.retap.contains(document.elementFromPoint(e.clientX,e.clientY))){
+       e.preventDefault();ignoreClickUntil=performance.now()+400;g.retap.click();return
+    }
+    if(!g.held&&!g.ghost&&(!g.slide||Math.abs(dx)<40))return;
+   e.preventDefault();ignoreClickUntil=performance.now()+400;
+   if(g.ghost){
+     if(!openPage&&g.target&&moveIcon(game,+g.el.dataset.appid,+g.target.dataset.appid)){openAppView();actualSave()}
+   }else if(g.held)iconInfo(g.el);
+   else if(g.slide&&!openPage)desktopAction('catalog',(game.station.tab+(dx<0?1:5))%6)
+ });
+ document.addEventListener('pointercancel',clearGesture);
+ window.addEventListener('blur',clearGesture);
+ document.addEventListener('keydown',e=>{
+   const el=e.target.closest(who);
+   if(el&&(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')){e.preventDefault();iconInfo(el);return}
+   if(!game||game.station.intro||openPage||game.d.app!==DESK||e.altKey||e.ctrlKey||e.metaKey)return;
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+     e.preventDefault();desktopAction('catalog',(game.station.tab+(e.key==='ArrowRight'?1:5))%6);
+     $('.deskTabs .chosen')?.focus()
+   }
+ })
+}
+function programPanel(s,n){
+ const p=stationOf(s),list=catalogPage(s,p.tab),i=list.indexOf(n),pinned=p.pins.includes(n);
+ return popup(headerTip(deskArt(n),deskName(n),deskHelp(n),tag(n<2?'科研':n<18||n===25?'摸鱼':'面板','green'))+
+    rowBox('a11','常用桌面　'+p.pins.length+' / 8',pinned?'这个图标已固定。':'固定后可从常用页直接打开。',btn(pinned?'移出常用':'加到常用','pinIcon',n,pinned?'':'mint',!pinned&&p.pins.length>=8||pinned&&p.pins.length<=1))+
+    (i<0?'':sub('调整位置',DESK_GROUPS[p.tab][0]+'　'+(i+1)+' / '+list.length)+
+      duo(btn('← 前移','iconLeft',n,'',i===0),btn('后移 →','iconRight',n,'',i===list.length-1)))+
+    note('长按或右键查看说明。在桌面上按住图标拖动，也可以改变顺序。'),
+    footBack()+btn('打开','shortcut',n,'yellow'))
+}
+function arrangePanel(s){
+ const p=stationOf(s);
+ return popup(sub('我的常用',p.pins.length+' / 8')+note('点图标固定或移除。拖动桌面的图标，或在右键菜单中前后移动。')+
+   '<div class="appTray editTray">'+[...p.pins,...p.order.filter(i=>!p.pins.includes(i)&&canLaunch(s,i))].map(n=>
+     '<button data-act="pinIcon" data-n="'+n+'" class="trayIcon" aria-pressed="'+p.pins.includes(n)+'">'+art(deskArt(n))+'<span>'+deskName(n)+'</span></button>').join('')+'</div>'+
+     rowBox('a13','小图标','缩小图标和标签，给壁纸多留点位置。',btn(p.compact?'已开启':'已关闭','minIcons','','',false))+
+     rowBox('p0','桌面壁纸','选择解锁的校园风景或旅行照片。',btn('换壁纸','papersWall'))+
+     rowBox('a0','恢复默认布局','重置排列和常用列表，保留壁纸、成就与存档。',btn('还原','resetDesk')),
+     footBack('完成')+btn('回常用','homeTab','','mint'))
+}
+function desktopAction(k,n,b){
+ const s=game,p=stationOf(s);
+ switch(k){
+   case 'catalog':
+    if(s.d.app===DESK&&!openPage&&DESK_GROUPS[n]&&p.tab!==n){
+      p.tab=n;s.screen=Number(n===3);sound.fx('on');openAppView();actualSave()
+    }
+    break;
+   case 'shortcut':if(p.order.includes(n))openShortcut(s,n);break;
+   case 'catalogAll':showPanel('catalog');break;
+   case 'recents':showPanel('catalog',1);break;
+   case 'allTab':pageTab=n;paintPanel(false);break;
+   case 'deskArrange':showPanel('arrange');break;
+   case 'pinIcon':if(pinChange(s,n)){actualSave();paintPanel()}break;
+   case 'minIcons':p.compact=!p.compact;actualSave();paintPanel();break;
+   case 'resetDesk':confirmOp({name:'恢复默认桌面？',words:'只重置常用列表、图标大小和排序。',yes:'还原'},()=>{
+      const orig=freshStation(s);p.pins=orig.pins;p.order=orig.order;p.tab=0;p.compact=false;s.screen=0;actualSave();closePanel()
+    });break;
+   case 'homeTab':p.tab=0;s.screen=0;actualSave();doSwitch(DESK);break;
+   case 'iconLeft':case 'iconRight':{
+    const list=catalogPage(s,p.tab),j=list.indexOf(n);
+    if(moveIcon(s,n,list[j+(k==='iconLeft'?-1:1)])){actualSave();paintPanel()}break
+   }
+   default:return false
+ }
+ return true
+}
+
+/* An opening told in the same rooms and portraits as the game. It runs
+   on its own clock. Once the lesson starts, only the bite and the supervised
+   visit advance real game time. There is no parallel source of rewards. */
+const ARRIVAL=[
+ ['九月 · 开学日','研一新生','h10','录取通知书上写着「研究生」。我已经想好了，先发论文，再去开学术会议。','campus1'],
+ ['实验楼 · 三层','导师','t0','来了啊！靠窗的就是你的工位。别紧张，平时我不怎么过来。','lab'],
+ ['五分钟后','摸鱼师姐 · 阿柚','h1','他刚刚已经来过两次了。来，先学一门不写进培养方案的必修课。','rooms'],
+ ['工位交接','摸鱼师姐 · 阿柚','h1','研一下午五点就能下班。想在那之前钓条鱼，还不耽误交论文？我带你试一次。','title']
+];
+let slideClock=0,biteLocked=false,coachFocus=null;
+const arrival=$('#enrolment');
+function endIntro(){
+ arrival.hidden=true;arrival.replaceChildren();arrival.dataset.frame='';
+ office.inert=!!openPage;
+ $('#coach').hidden=true;$('#coach').replaceChildren();
+ delete office.dataset.lesson;
+ coachFocus?.classList.remove('taught');coachFocus=null;
+ slideClock=0;biteLocked=false
+}
+function lessonValid(s){
+ const i=s.station.intro,d=s.d,f=s.fishing;
+ if(!i)return true;
+ if(s.day!==1||s.story||s.summary||d.done||d.t>26||d.shift!==0)return false;
+ if(i<=5)return !d.started&&d.app===DESK;
+ if(!d.started)return false;
+ if(i===9)return d.phase==='warn'&&d.app===2&&d.vis?.real;
+ if(i===10)return d.phase!=='safe'&&d.app===0;
+ if(d.phase!=='safe')return false;
+ if(i===11||i===12)return d.app===0;
+ return d.app===2&&(i===6?f.phase===0:i===7?[1,2].includes(f.phase):f.phase===3)
+}
+function paintIntro(i){
+ if(arrival.dataset.frame===String(i)&&!arrival.hidden)return;
+ const [place,speaker,portrait,line,scene]=ARRIVAL[i-1],choice=i===4;
+ arrival.hidden=false;office.inert=true;arrival.dataset.frame=i;
+ const skip=rehearsal?'退出练习':'跳过教学';
+ arrival.innerHTML='<div class="novel"><div class="arrivalScene sc'+i+'" style="--view:var(--'+scene+')">'+
+   '<div class="locator"><span>'+place+'</span><button data-act="skipWelcome">'+skip+' ›</button></div>'+
+   '<div class="narrator">'+art(portrait)+'</div>'+(!choice?'<i class="readLine"></i>':'')+'</div>'+
+   '<section class="dialogue"><div class="sceneCaption"><b>'+speaker+'</b><span>'+ARRIVAL.map((_,n)=>'<i class="'+(n<i?'on':'')+'"></i>').join('')+'</span></div>'+
+   '<p aria-live="polite">'+line+'</p><div class="sceneFoot">'+(choice?
+    btn('师姐，带我试试！','learnNow','','yellow')+btn(rehearsal?'返回手册':'我已经是摸鱼高手了','skipWelcome'):
+    btn('直接练习','learnNow')+btn('继续  ▶','sceneNext','','yellow'))+'</div></section></div>';
+ if(document.querySelector(':focus-visible'))$('.sceneFoot .yellow')?.focus({preventScroll:true});
+}
+const LESSONS={
+ 5:['第一次上班','点「湖畔钓鱼」。打开娱乐软件就开始计时，还能恢复精力。','.launcher[data-n="2"]'],
+ 6:['抛出第一竿','点「抛竿」，等浮标动。上面的小鱼条就是你的带薪摸鱼时间。','.catchAct'],
+ 7:['等鱼上钩','浮标动了再收竿，第一条我陪你等。',''],
+ 8:['开张啦！','鱼能卖钱，图鉴会保留。等等……这脚步声我认识！','','练习切屏'],
+ 9:['黄灯 · 已暂停','点下方「切论文」或按空格。慢慢来，这次不扣心。','#swap'],
+ 10:['保持论文界面','导师路过，等绿灯亮再换回去。',''],
+ 11:['绿灯 · 安全了','先点「整理段落」赚科研进度。一直工作会掉精力。','[data-act="edit"]'],
+ 12:['回到湖边','点「继续摸鱼」或再按一次空格，回到刚才的软件。','#swap'],
+ 13:['你学会啦！','今天 17:00 点「下班」领工资。星标任务有额外奖励，研二再挑战摸满 12 小时吧。','','自由探索']
+};
+function explainLesson(s,force){
+ const i=s.station.intro;
+ if(!i)return;
+ if(i<=4){paintIntro(i);return}
+ if(!arrival.hidden)endIntro();
+ office.dataset.lesson=i;
+ const atBite=i===7&&s.fishing.phase===2,waiting=atBite&&!biteLocked;
+ const [title,line,sel,call]=atBite?(waiting?['有动静了','等指针进入绿色区域，我会帮你停住。','']:['现在收竿！','指针在绿色区域里，点「收竿」把鱼钓上来。','.catchAct']):LESSONS[i];
+ const target=sel?$(sel):null;
+ if(coachFocus!==target){coachFocus?.classList.remove('taught');coachFocus=target;target?.classList.add('taught')}
+ const key=i+'-'+title;
+ if(!force&&coachTarget===key)return;
+ coachTarget=key;
+ const el=$('#coach');el.hidden=false;el.className='inLesson';
+ const lineNo=i<=6?i-4:i<=8?3:i<=10?4:i===11?5:6;
+ el.innerHTML='<div class="coachPic">'+art('h1')+'</div><div class="coachText"><strong>阿柚　'+title+' <small>'+lineNo+'/6</small></strong><p aria-live="polite">'+line+'</p></div>'+
+ (call?btn(i===13&&rehearsal?'返回手册':call,'lessonNext','','yellow'):'')+
+ (i===13?'':'<button class="skipCoach" data-act="skipWelcome">'+(rehearsal?'退出':'跳过')+'</button>');
+}
+function setLesson(n){
+ const p=game.station;p.intro=n;slideClock=0;biteLocked=false;coachTarget='';
+ if(n>4&&!arrival.hidden)endIntro();
+ if(n===5){p.tab=0;game.screen=0}
+ openAppView();actualSave();playLast=performance.now()
+}
+function lessonTick(s,dt){
+ if(document.hidden||dt<=0)return;
+ const i=s.station.intro;
+ if(i<4){
+   if(!reducedMotion()&&(slideClock+=dt)>=4.8)setLesson(i+1);
+   return
+ }
+ if(i===7){
+   const f=s.fishing;
+   if(f.phase===2&&Math.abs(reelPos(f)-.5)<.14){
+     if(!biteLocked){biteLocked=true;explainLesson(s,true);actualSave()}
+     return
+   }
+   dayTick(s,dt);
+   if(f.phase===2)explainLesson(s,false)
+ }else if(i===10){
+   dayTick(s,dt);
+   if(s.d.phase==='safe')setLesson(11)
+ }
+}
+function rehearsalStart(){
+ if(rehearsal)return;
+ if(game&&!save())return;
+ rehearsal={source:game,stack:panelStack.slice(),tab:pageTab,autoHint};
+ panelStack.length=0;
+ begin(stationSession(createGame(71425),true))
+}
+function leaveWelcome(skipped=false){
+ if(rehearsal){
+   const {source,stack,tab,autoHint:hint}=rehearsal;
+   stopLoop();endIntro();clearAlerts();rehearsal=null;dirty=false;autoHint=hint;
+   if(source){begin(source);showPanel('guide',tab,'root')}
+   else{toHome(true);showPanel('guide',tab,'root')}
+   panelStack.splice(0,panelStack.length,...stack);return
+ }
+ const s=game,p=s.station;
+ if(!p.intro)return;
+ if(p.intro===9&&liveApp(s))changeApp(s,0,true);
+ if(skipped)p.novice=false;
+ else p.visit=Math.max(1,p.visit);
+ p.intro=0;clearAlerts();endIntro();coachTarget='';activeTip='';cachedBoards='';
+ openAppView();actualSave();playLast=performance.now()
+}
+function lessonAction(k,n){
+ const s=game,i=s.station.intro,f=s.fishing;
+ if(k==='skipWelcome'){leaveWelcome(true);return}
+ if(k==='learnNow'&&i<=4){setLesson(5);return}
+ if(k==='sceneNext'&&i<4){setLesson(i+1);return}
+ if(i===5&&k==='app'&&n===2){
+    changeApp(s,2);sound.fx('on');setLesson(6)
+ }else if(i===6&&k==='cast'){
+    if(byApp(s,'cast',0)){sound.fx('click');setLesson(7)}
+ }else if(i===7&&k==='cast'&&f.phase===2&&Math.abs(reelPos(f)-.5)<=reelWidth(s)/2){
+    if(byApp(s,'cast',0)){sound.fx('on');setLesson(8)}
+ }else if(i===8&&k==='lessonNext'){
+    appointment(s);setLesson(9)
+ }else if(i===9&&k==='swap'){
+    changeApp(s,0);s.d.vis.elapsed=Math.max(0,s.d.vis.warn-.5);sound.fx('off');setLesson(10)
+ }else if(i===11&&k==='edit'){
+    if(byApp(s,'edit',0)){sound.fx('click');setLesson(12)}
+ }else if(i===12&&k==='swap'){
+    changeApp(s,s.d.back);sound.fx('on');setLesson(13)
+ }else if(i===13&&k==='lessonNext')leaveWelcome();
+ else if(coachFocus?.animate&&!reducedMotion())coachFocus.animate([{scale:1},{scale:1.045},{scale:1}],{duration:300})
+}
+function welcomeAction(k,n){
+ if(!game&&k==='weekGuide'){showPanel('weekGuide');return true}
+ if(k==='rehearse'){rehearsalStart();return true}
+ if(!game||openPage||!game.station?.intro)return false;
+ lessonAction(k,n);return true
+}
+function welcomeKey(e){
+ if(!game||openPage||!game.station?.intro)return false;
+ const i=game.station.intro;
+ if(e.code==='Tab'){
+   const items=i<=4?all('#enrolment button'):[coachFocus,...all('#coach button')].filter(Boolean);
+   if(items.length){
+      e.preventDefault();
+      const now=items.indexOf(document.activeElement);
+      items[(now+(e.shiftKey?-1:1)+items.length)%items.length].focus()
+   }
+   return true
+ }
+ if(e.code==='Enter'&&document.activeElement?.matches('button:focus-visible')&&document.activeElement.closest('#coach,#enrolment'))return true;
+ if(['Space','Enter','Escape','KeyF'].includes(e.code)){
+   e.preventDefault();if(e.repeat)return true;
+   if(e.code==='Escape'){leaveWelcome(true);return true}
+   if(e.code==='KeyF'&&i!==6&&i!==7)return true;
+   const act=i<4?'sceneNext':i===4?'learnNow':i===5?'app':[6,7].includes(i)?'cast':i===9||i===12?'swap':i===11?'edit':'lessonNext';
+   lessonAction(act,i===5?2:0)
+ }
+ return true
+}
+
+/* Advice is contextual and can always be dismissed. Reading the handbook
+   does not consume a day or enforce the suggested order. */
+const FIRST_WEEK=[
+ ['a2','先学会下班','黄灯切论文，绿灯再回来。','研一 09:00 上班，17:00 起能领工资，21:00 自动结算。钓鱼、午睡都会累计摸鱼时间，星标任务只影响额外奖励。','湖畔钓鱼','taskApp',2],
+ ['g0','第一笔工资','给第一条鱼找个家？','点金币打开商店。桌面鱼缸能展示鱼获，带来固定收入。先看看手里的钱，要不要买由你决定。','看看商店','shop'],
+ ['a1','第一篇论文','让电脑干活，自己去摸鱼。','点「开始计算」后切换软件，看到提示再回来归档。论文工坊能整理段落，科研够了会自动投稿。','去跑数据','taskApp',1],
+ ['f1','把鱼写进图鉴','今天换个鱼饵试试。','点鱼类图鉴里的剪影看偏好。卖掉鱼也会保留记录。想专心收集时，可以在成就页追踪一项。','看图鉴','fishdex'],
+ ['a8','工位也是家','把常用物件摆在手边吧。','在工位面板陈列物件、换壁纸，还能去我的校园布置宿舍。买到小猫窝后，打开电子宠物就能陪猫玩。','布置工位','room'],
+ ['h1','交到第一位朋友','回个消息，看看技能点。','同门私信可以培养感情，技能树能延长预警、提高科研效率。技能可免费重置，先试一个喜欢的。','同门私信','friends'],
+ ['h12','第一次组会','今天要交幻灯片，别慌。','每七天有组会。在今日计划里可立即交，或预约关门前提交。预约后提前离开会取消。结算后看看周报和下一阶段目标。','今日计划','goals']
+];
+const adviceToggle=s=>rowBox('h1','师姐建议','显示新生周和偶尔的工位提醒。关闭后仍可查看手册。',
+ btn(s.station.advice?'已开启':'已关闭','toggleAdvice','',s.station.advice?'mint':''));
+function guideTools(s){
+ return '<div class="studyHead">'+art('h1')+'<div><b>阿柚的入学指南</b><small>独立练习，不影响生涯存档</small></div>'+btn('重温教学','rehearse','','yellow')+'</div>'+
+   (s?duo(btn('新生七日','weekGuide'),btn('生涯路线图','road')):btn('新生七日','weekGuide','','mint'))
+}
+function weekPanel(s){
+ const day=s&&s.day<=7?s.day:0;
+ const card=(r,i)=>{
+   const today=i+1===day;
+   const action=s&&!(s.d?.done||s.story)?btn(r[4]+' ›',r[5],r[6]??'',today?'mint':''):'';
+   return '<article class="lessonCard'+(today?' today':'')+'"><div>'+art(r[0])+'<h3>第 '+(i+1)+' 天　'+r[1]+'</h3>'+action+'</div><p>'+r[3]+'</p>'+(i===5&&s?btn('分配技能点','perks'):'')+'</article>'
+ };
+ return popup(note('七天按游戏日计算。这些建议可以跳过，今天也能提前尝试后面的内容。','notice')+
+    (day?card(FIRST_WEEK[day-1],day-1)+sub('随时翻阅'):'')+FIRST_WEEK.map((r,i)=>i===day-1?'':card(r,i)).join(''),
+     footBack()+btn('重温教学','rehearse','', 'mint')+(s?btn('路线图','road'):''))
+}
+function currentAdvice(s){
+ const d=s.d,p=stationOf(s);
+ if(!p.advice||d.phase!=='safe'||p.dismissed===s.day||s.summary||d.shift===2)return null;
+ if(canLeave(d)){
+   if(p.novice&&s.day===1)return ['可以下班啦','点下班领工资，或再玩会儿。','满 8 小时就可以下班。研一最晚 21:00 自动结算，任务没做完也有工资。','去下班','goals'];
+   return null
+ }
+ if(!d.started&&p.novice&&s.day<=7&&p.visit<s.day){
+   const r=FIRST_WEEK[s.day-1];
+   return [r[1],r[2],r[3],r[4],r[5],r[6]]
+ }
+ if(d.app===DESK&&d.started){
+   if(s.energy<30)return ['先喘口气','论文不会跑，精力快跑光啦。','读论文和跑数据都会消耗精力。午睡或看猫片恢复得更快。','去午睡','taskApp',9];
+   if(s.level>=5&&s.own.lab&&!p.mentor&&s.day%5===0)return ['师弟来敲门','当年我教你，现在轮到你了。','有个新同学不敢下班。要不要把当年的经验也传给他？','去看看','teach'];
+   if(s.day>1&&!s.own.mouse&&s.cash>=420&&s.day%4===2)return ['少点动静','还在用学校发的那只鼠标吗？','商店里的静音鼠标会减缓怀疑增长。按需购买，攒钱也可以。','看看商店','shop'];
+   if(s.day>3&&s.day%9===0&&freePoints(s)>=2)return ['技能点','有新技能可以学啦。','打开技能树看看。技能点可以免费重置，多试几种搭配吧。','看看技能','perks'];
+ }
+ return null
+}
+function drawCoach(s,force=false){
+ const p=stationOf(s);
+ if(p.intro){explainLesson(s,force);return}
+ const advice=currentAdvice(s),key=advice?advice[0]+'-'+s.day:'',box=$('#coach');
+ if(force||key!==activeTip){
+   activeTip=key;box.hidden=!advice;box.className='advice';
+   office.classList.toggle('advised',!!advice);
+   if(!advice){box.replaceChildren();return}
+   box.innerHTML='<button data-act="advice" class="tipMain">'+art('h1')+'<span><strong>阿柚 · '+advice[0]+' ›</strong><small>'+advice[1]+'</small></span></button><button data-act="dismissTip" class="dismissTip" aria-label="今天不再提醒">×</button>';
+ }
+}
+function advicePanel(s){
+ const entry=currentAdvice(s);
+ return popup((entry?headerTip('h1',entry[0],entry[1])+note(entry[2],'notice')+
+   btn(entry[3]+' ›',entry[4],entry[5]??'','yellow'):'')+
+   duo(btn('新生七日','weekGuide'),btn('生涯路线图','road'))+adviceToggle(s),footBack())
+}
+function guideAction(k,n){
+ const s=game,p=stationOf(s);
+ switch(k){
+  case 'weekGuide':showPanel('weekGuide');break;
+  case 'road':showPanel('road',s.level);break;
+  case 'readRank':pageTab=n;paintPanel(false);break;
+  case 'advice':if(currentAdvice(s))showPanel(canLeave(s.d)?'goals':'adviser');break;
+  case 'dismissTip':p.dismissed=s.day;actualSave();drawCoach(s,true);break;
+  case 'toggleAdvice':p.advice=!p.advice;p.dismissed=0;actualSave();paintPanel();break;
+  case 'teach':if(director(s))showPanel('teachBack');break;
+  case 'mentorNote':
+   if(!director(s)||n<1||n>3)return true;
+   p.mentor=n;actualSave();paintPanel(false);break;
+  case 'netWorth':showPanel('career',4);break;
+  case 'meetTeam':showPanel('career',2);break;
+  default:return false
+ }
+ return true
+}
+function tutorPanel(s){
+ const m=s.station.mentor;
+ const choices=['教他看黄灯、切论文','先去吃饭，明天再改','带他一起去钓鱼'];
+ const lines=['原来师姐说的必修课，就是这个！','那我给大家带几份饭。老师也记得吃。','好！明天让我负责看门吧。'];
+ return popup(headerTip('h5','刚报到的小周','「老师，五点了。我想回去，但大家还坐着……」')+
+   (m?rowBox('h10','你的回答',choices[m-1])+rowBox('h5','小周',lines[m-1])+
+     note('阿柚在校友群里发来一个笑脸。原来，当年的那堂课还在一届届传下去。','notice'):
+      note('还记得报到那天，阿柚教给你的第一课吗？'))+
+   '<div class="mentorReply">'+choices.map((v,i)=>btn(v,'mentorNote',i+1,m===i+1?'mint':'')).join('')+'</div>',
+    footBack()+(m?btn('去看学生','cohort','','mint'):''))
+}
+
+function suggestedSteps(s,i){
+ const fish=kindsTotal(s),assets=wealth(s),city=cityCount(s),gr=gearN(s);
+ return [
+  [['顺利下班一次',s.stats.wins,'goals'],['发表第一篇论文',s.papers,'research'],['买到一件工位装备',gr,'shop'],['累计赚到 1,000 币',s.stats.earned>=1000,'netWorth']],
+  [['在两个钓场留下记录',LAKES.filter((_,k)=>kindsIn(s,k)>0).length>=2,'ponds'],['领养猫咪',s.own.pet,'shop'],['买下第一套房产',s.own.home,'assets'],['拿一次单日 12 小时',s.life.records.sss,'goals']],
+  [['邀请第一位同门',teamN(s),'meetTeam'],['发现 15 种鱼',fish>=15,'fishdex'],['累计完成 20 项成就',sum(s.badges)>=20,'ach']],
+  [['完成第一次出差',s.field.abroad.souvenir.some(Boolean),'travel'],['建好运算中心',s.own.cluster,'assets'],['培养两人团队',teamN(s)>=2,'meetTeam']],
+  [['去平潭看蓝眼泪',s.field.abroad.shots[28],'travel'],['拥有独立办公室',s.own.office,'assets'],['总资产达到 20 万',assets>=200000,'netWorth']],
+  [['接管实验室',s.own.lab,'assets'],['招收首位新生',s.field.classroom.total,'cohort'],['给新生回一封信',s.station.mentor,director(s)?'teach':'assets'],['带出毕业生',graduateCount(s),'alumni']],
+  [['建成联合研究基地',s.own.base,'assets'],['收集 50 种鱼',fish>=50,'fishdex'],['组成四人团队',teamN(s)===4,'meetTeam'],['访学三城',city>=3,'travel']],
+  [['回访八座城市',city>=8,'travel'],['建齐 12 间房',roomCount(s)===12,'floors'],['拥有研究所总部',s.field.head,'headOffice'],['收集百种鱼获',fish>=100,'fishdex']]
+ ][i]
+}
+function roadPanel(s,i){
+ const rank=ROLES[i],next=ROLES[i+1],achieved=i<s.level;
+ const row=ROLES.map((r,j)=>'<button data-act="readRank" data-n="'+j+'" aria-pressed="'+(i===j)+'" class="'+(j<s.level?'past':j===s.level?'now':'')+'"><i>'+(j<s.level?'✓':j+1)+'</i>'+r[0]+'</button>').join('');
+ let body='<div class="roadHero">'+art(profileIcon(s))+'<div><small>生涯第 '+s.day+' 天　·　当前 '+getRole(s)+'</small><h3>'+courseName(s)+'</h3></div>'+btn('看三线','career')+'</div>'+
+  '<div class="rankList">'+row+'</div>'+sub(rank[0],achieved?'已完成':s.level===i?'你在这里':'未来阶段');
+ if(next)body+='<div class="roadStats">'+sub('晋升'+next[0]+'的条件','达标后下班晋升')+
+   progress('声望',s.xp,next[1],'sunny')+progress('论文',s.papers,next[2])+'</div>';
+ else{
+   body+=sub('三条成长线','完成后开启院士四章')+
+    ['财富自由','科研登顶','研究帝国'].map((t,k)=>'<div class="stepRow"><i>'+(goals(s)[k]?'✓':'·')+'</i><span>'+t+'</span>'+btn('看目标','career')+'</div>').join('');
+   body+=sub('院士四章')+CHAPTERS.map(([t,start,end,,pic],j)=>rowBox(pic,t,Math.floor(cap(s.extra.show.points-start,0,end-start))+' / '+(end-start)+' 点',phaseNow(s)===j?btn('继续','headOffice','','mint'):tag(s.extra.show.points>=end?'已完成':'待开启'))).join('')
+ }
+ body+=sub('可以顺手做的事','不影响晋升')+suggestedSteps(s,i).map(([title,ok,k])=>
+     '<div class="stepRow '+(ok?'reached':'')+'"><i>'+(ok?'✓':'')+'</i><span>'+title+'</span>'+btn(k==='teach'?'回信':'前往',k)+'</div>').join('');
+ return popup(body,footBack()+btn('新生七日','weekGuide','','mint')+btn('回到当前','readRank',s.level,'yellow'))
+}
+
+/* The hallway is the only urgent channel. Nonblocking cards wait for it
+   to clear. The log is bounded and travels with the day's checkpoint. */
+let alerts=[],liveAlert=null,alertTimer=0,cooldown=0;
+const alertIcons=['a5','a11','a9','a0','a2'];
+function clearAlerts(){
+ alerts=[];liveAlert=null;alertTimer=cooldown=0;
+ office.classList.remove('hasAlert');$('#dayAlert').hidden=true;
+}
+function interruptAlerts(){
+ clearGesture();
+ if(liveAlert&&!alerts.some(r=>r.txt===liveAlert.txt))alerts.unshift(liveAlert);
+ liveAlert=null;$('#dayAlert').hidden=true;office.classList.remove('hasAlert');
+ $('#toast').hidden=true;cooldown=performance.now()+450;
+}
+function noteEvent(s,message,t=0,mark=false){
+ if(!s||!s.station||rehearsal)return;
+ const p=stationOf(s),when=shift(s.d).start+minOf(s.d.t),txt=String(message).replace(/[<>\u0000-\u001f]/g,'').slice(0,150);
+ if(!txt)return;
+ const latest=p.log[0];
+ if(latest&&latest[2]===txt&&latest[3]<1000000){latest[0]=when;latest[3]++}
+ else{p.log.unshift([when,t,txt,1]);p.log.length=Math.min(64,p.log.length)}
+ if(mark)p.unread=Math.min(p.log.length,p.unread+1);
+ dirty=true
+}
+function recordSignal(text,kind='ok'){
+ if(!game||!game.station){showToast(text,kind);return}
+ const s=game,urgent=kind==='warn',reward=kind==='reward',practice=s.station.intro;
+ const subtle=/已连续工作|精力有点低|自动切回|保护生效|悠闲模式|极限切屏|查岗通过|虚惊一场|已帮你切回|功德抵消|段落已整理|换了个睡姿/.test(text);
+ const hidden=s.d.phase!=='safe';
+ noteEvent(s,text,urgent?2:reward?1:0,!!(hidden&&!subtle&&!practice));
+ if(practice)return;
+ if(openPage){showToast(text,kind);return}
+ if(subtle&&!/极限切屏/.test(text))return;
+ const priority=urgent?3:reward?2:1;
+ if(!alerts.some(a=>a.txt===text)&&liveAlert?.txt!==text)
+  alerts.push({txt:text,priority});
+ alerts.sort((a,b)=>b.priority-a.priority);
+ if(alerts.length>5)alerts.length=5;
+ deliverAlerts()
+}
+function deliverAlerts(){
+ if(!game||openPage||game.d.phase!=='safe'||game.station?.intro||game.summary||game.story)return;
+ const now=performance.now(),box=$('#dayAlert');
+ if(liveAlert&&now>=alertTimer){
+   liveAlert=null;office.classList.remove('hasAlert');box.hidden=true;cooldown=now+260
+ }
+ if(liveAlert||!alerts.length||now<cooldown)return;
+ const a=liveAlert=alerts.shift();
+ alertTimer=now+(a.txt.length>20?3400:2400);
+ box.dataset.importance=a.priority;
+ box.innerHTML=art(a.priority===3?'a9':a.priority===2?'a11':'a5')+'<span>'+cleanText(a.txt)+'</span><b>›</b>';
+ box.hidden=false;office.classList.add('hasAlert')
+}
+function settleAlerts(s){
+ clearAlerts();const r=s.summary;if(!r)return;
+ if(r.promoted)noteEvent(s,'晋升为'+getRole(s)+' · '+ROLES[s.level][3],1);
+ if(r.campus?.graduates?.length)noteEvent(s,'本届有 '+r.campus.graduates.length+' 位同学毕业',1);
+ if(r.fresh.length)noteEvent(s,'新成就 · '+r.fresh.map(n=>ACH[n][0]).join('、'),1);
+ if(r.festival)noteEvent(s,WEEKS[r.festival.index][0]+' · 纪念章 +1',1);
+ noteEvent(s,(r.win?'顺利下班':'今日结算')+' · 收入 '+money(r.earned)+' 币',3)
+}
+function bulletinAction(k,n){
+ if(k==='inbox'){
+   const p=stationOf(game);p.unread=0;clearAlerts();actualSave();showPanel('inbox');return true
+ }
+ if(k==='payInfo'||k==='dayInfo'){
+   if(game.summary)showPanel(k==='payInfo'?'payDetail':'dayRecord');return true
+ }
+ return false
+}
+function inboxPanel(s){
+ const entries=stationOf(s).log;
+ return popup(sub('第 '+s.day+' 天','仅保留今天最近的 64 条动态')+
+  (entries.length?'<div class="dayLog">'+entries.map(([t,type,line,n])=>'<article>'+art(alertIcons[type])+'<div><small>'+hm(t)+'</small><p>'+cleanText(line)+(n>1?' ×'+n:'')+'</p></div></article>').join('')+'</div>':
+    headerTip('a5','今天还没有消息','发现新鱼、完成任务和查岗结果都会记在这里。'))+
+  note('消息按时间倒序排列。早前日期的成绩可以在「成果 → 记录」回顾。'),footBack())
+}
+// Only unassisted visits count towards the existing avoidance objectives.
+function safeVisits(s){
+ const d=s.d,r=s.summary;
+ const pending=d.phase==='check'&&!d.vis?.skipped&&!d.vis?.hit?1:0;
+ return Math.max(r.evades,Math.floor(d.check||0)-r.hits-pending)
+}
+function highlights(s){
+ const r=s.summary,a=[];
+ if(r.promoted)a.push(['h12','晋升为'+getRole(s)+'！']);
+ if(r.campus?.graduates?.length)a.push(['p12','毕业啦 · '+r.campus.graduates.length+' 位学生收到证书']);
+ if(r.campus?.venue>=0)a.push(['i0',VENUES[r.campus.venue][0]+' 筹备完成']);
+ if(s.field.latest?.length&&s.final)a.push(['i0',CHAPTER_JOBS[s.field.latest.at(-1)][0]+' · 已达成']);
+ const fish=s.station.log.find(v=>v[1]===4&&/闪光|新图鉴|新纪录/.test(v[2]));
+ if(fish)a.push(['a2',fish[2].split(' · ')[0]]);
+ if(r.rank==='SSS'&&r.win)a.push(['h14','单日摸满 12 小时，SSS 到手！']);
+ if(r.fresh.length)a.push(['a11','解锁「'+ACH[r.fresh[0]][0]+'」'+(r.fresh.length>1?' 等 '+r.fresh.length+' 项成就':'')]);
+ if(r.papers)a.push(['a0','今天发表 '+r.papers+' 篇论文']);
+ if(r.festival)a.push([WEEKS[r.festival.index][1],WEEKS[r.festival.index][0]+' · 纪念章 +1']);
+ if(r.clutch)a.push(['a13','极限切屏 '+r.clutch+' 次']);
+ if(r.letters?.length)a.push(['b15','收到 '+r.letters.length+' 张明信片']);
+ if(r.weekly)a.push(['a5','本周组会周报已收好']);
+ if(!a.length)a.push([r.win?'a11':'a15',r.win?'完成 '+taskN(s.d)+' 项任务，积累 '+r.honors+' 声望':'今天的金币和科研进度已保留']);
+ return a.slice(0,3)
+}
+function gradeSheet(s){
+ const r=s.summary,end=s.final&&!s.finalSeen||s.extra.show.complete&&!s.extra.show.seen;
+ const best=highlights(s);
+ const special=r.promoted||r.campus?.graduates?.length||r.rank==='SSS'||r.fresh.length>=3;
+ const metrics=[['a2','带薪摸鱼',hm(minOf(r.slack))],['a12','今日收入','+'+tiny(r.earned)],['a0','生涯声望','+'+money(r.honors)],['a13','查岗通过',safeVisits(s)+' 次']];
+ let b='<section class="payHero '+(r.win?'won':'missed')+(special?' milestone':'')+'">'+
+  '<span class="paperGrade">'+r.rank+'</span><div><small>第 '+r.day+' 天　·　'+clockAt(r.t,s.d)+'</small><h3>'+reportTitle(r)+'</h3></div><b>'+r.points+' <small>/ 1000</small></b>'+
+  (special?'<i>✦</i><i>✧</i><i>✦</i>':'')+'</section>'+
+  '<div class="fourNumbers">'+metrics.map(([icon,id,v])=>'<div>'+art(icon)+'<span><small>'+id+'</small><b>'+v+'</b></span></div>').join('')+'</div>'+
+  '<div class="spotlight">'+sub(r.win?'今日亮点':'今天也有收获',r.win?'在岗 '+hm(minOf(r.t)):'试试悠闲模式')+best.map(([id,t])=>'<div>'+art(id)+'<b>'+cleanText(t)+'</b></div>').join('')+'</div>'+
+  '<div class="remark">'+art(r.win?'t2':'t1')+'<div><small>导师评语</small><p>'+cleanText(r.comment)+'</p></div></div>'+
+  '<div class="duo sheets">'+btn('收入明细  ›','payInfo')+btn((r.weekly?'记录与周报':'今日记录')+'  ›','dayInfo')+'</div>';
+ return popup(b,btn('回首页','home')+btn('晒战绩','postcard','','mint')+btn(end?'查看结局':'下一天','next','','yellow'),'下班成绩单')
+}
+function payPanel(s){
+ const r=s.summary,earn=r.interest+(r.campus?.stipend||0);
+ return popup(headerTip('a12','收入 +'+money(r.earned)+' 币','第 '+r.day+' 天 · 现金余额 '+money(s.cash)+' 币')+
+    '<div class="payslip">'+[['基本工资',r.base],['绩效奖励',r.perf],['任务奖励',r.quest],['经营收益',earn],
+    ['游戏、活动、论文与成就等',r.earned-r.base-r.perf-r.quest-earn],['合计',r.earned]].map(([name,n])=>sideline(name,(n>=0?'+':'')+money(n))).join('')+'</div>'+
+    note('收入统计包含今天已经到账的奖励。购物等支出会影响现金余额。'),footBack('回成绩单'))
+}
+function dayRecordPanel(s){
+ const r=s.summary,d=s.d;
+ return popup(cuts([['在岗',hm(minOf(r.t))],['摸鱼占比',percentSlacking(d)+'%'],['科研时间',hm(minOf(d.work))],['论文',r.papers+' 篇']])+
+    note('任务 '+taskN(d)+' / 3　·　鱼获 '+r.fish+' 条　·　极限切屏 '+r.clutch+' 次　·　连续摸鱼下班 '+s.stats.streak+' 天')+
+    (safeVisits(s)>r.evades?note('自行通过 '+r.evades+' 次　·　自动保护 '+(safeVisits(s)-r.evades)+' 次。自动保护不计入躲避任务。'):'')+
+    (d.workPeak>=2*HOUR?note('最长连续工作 '+timeText(d.workPeak)+'　·　充分休息 '+d.breaks+' 次　·　剩余精力 '+Math.floor(s.energy)):'')+
+    reportExtras(s)+(r.reason==='caught'?note('已经保留收入和进度。明天可以在暂停里选择「悠闲」，让系统帮你切屏。'):''),
+    footBack('回成绩单')+btn('消息记录','inbox','','mint'))
+}
+
 /* Inputs are routed through one place, for mouse, touch and keyboard. */
 const actionMap={
   edit:0,job:1,cast:2,pond:2,sell:2,jump:3,lane:3,mix:4,more:4,chat:5,food:6,
@@ -5584,13 +6397,16 @@ function actualSave(kind='auto'){
 }
 function signalEvent(type,value){
  switch(type){
-  case 'toast': showToast(value.message,value.kind);break;
-  case 'warn':sound.duck(true);if(!game.headset)sound.fx('warn');break;
+  case 'fishCard':if(game)noteEvent(game,value,4);break;
+  case 'toast':recordSignal(value.message,value.kind);break;
+  case 'warn':interruptAlerts();sound.duck(true);if(!game.headset)sound.fx('warn');break;
   case 'check':if(!game.headset)sound.fx('check');break;
-  case 'clear':sound.duck(false);sound.fx('escape');break;
-  case 'hit':sound.fx('hit');showToast('被发现了，已帮你切回论文','warn');dirty=true;break;
+  case 'clear':cooldown=performance.now()+1100;sound.duck(false);sound.fx('escape');break;
+  case 'hit':sound.fx('hit');recordSignal('被发现了，已帮你切回论文','warn');dirty=true;break;
   case 'important':dirty=true;break;
-  case 'switch':pendingRepaint=true;dirty=true;break;
+  case 'switch':
+    if(game&&value>=0&&game.d.phase==='safe')rememberProgram(game,value===3&&game.field.puzzle.on?25:value);
+    pendingRepaint=true;dirty=true;break;
   case 'refresh':pendingRepaint=true;break;
   case 'chime':sound.fx('on');break;
   case 'tap':{
@@ -5601,7 +6417,7 @@ function signalEvent(type,value){
     sound.fx('knock');break
   }
   case 'story':actualSave('event');showPanel('story',0,'root');sound.fx('on');break;
-  case 'finish':actualSave('settle');sound.fx(value.win?'win':'lose');$('#toast').hidden=true;showPanel('result',0,'root');break
+  case 'finish':settleAlerts(game);actualSave('settle');sound.fx(value.win?'win':'lose');$('#toast').hidden=true;showPanel('result',0,'root');break
  }
 }
 function doSwitch(id){
@@ -5648,7 +6464,7 @@ function safeRestore(i,which='current'){
 function resumeLife(s){
  infoBox=null;cardURL='';panelStack.length=0;
  begin(s);storageMessage();
- if(!openPage&&s.d.started)showPanel('pause',0,'root')
+ if(!openPage&&s.d.started&&!s.station?.intro)showPanel('pause',0,'root')
 }
 function installLife(i,s,kind){
  try{
@@ -5659,7 +6475,7 @@ function installLife(i,s,kind){
 }
 function newLife(i){
  const prev=currentSlot(i);
- const start=()=>installLife(i,createGame(),'new');
+ const start=()=>installLife(i,stationSession(createGame(),true),'new');
  if(prev)confirmOp({name:'重新开始存档 '+i+'？',words:prev.bad?'这个位置已有异常的存档。':'将替换 '+snapLine(prev.current)+' 的进度。',yes:'确认重开'},start);
  else start()
 }
@@ -5683,6 +6499,7 @@ async function loadSelection(evt){
 }
 function dispatchAction(k,n,b){
  const s=game;
+ if(stationAction(k,n,b))return;
  if(directorDispatch(k,n))return;
  if(Object.hasOwn(destinations,k)){showPanel(...destinations[k]);return}
  if(Object.hasOwn(actionMap,k)){appAction(k,n);return}
@@ -5710,9 +6527,9 @@ function dispatchAction(k,n,b){
   case 'sound':sound.toggle();break;
   case 'music':sound.scoreToggle();paintPanel();break;
   case 'desktop':doSwitch(-1);break;
-  case 'shelf':if(s&&s.d.app===DESK&&!openPage){s.screen=1-s.screen;openAppView();actualSave();sound.fx('on')}break;
   case 'swap':togglePaper();break;
-  case 'taskApp':case 'app':doSwitch(n);break;
+  case 'taskApp':doSwitch(n);break;
+  case 'app':openShortcut(s,n);break;
   case 'prop':{
    const key=SHOP[n]?.[0];
    if(key==='bowl')showPanel('room',2);
@@ -5729,17 +6546,17 @@ function dispatchAction(k,n,b){
       transact('buy',j);endPanel()
     });break
   }
-  case 'answer':if(resolveStory(s,n)){actualSave('choice');sound.fx('on');paintPanel(false)}break;
+  case 'answer':if(resolveStory(s,n)){noteEvent(s,STORIES[s.story.id][0]+' · '+STORIES[s.story.id][3+n][0],3);actualSave('choice');sound.fx('on');paintPanel(false)}break;
   case 'storyDone':if(s.story?.choice>=0){s.story=null;actualSave();endPanel()}break;
   case 'finish':if(canLeave(s.d))finishDay(s);break;
   case 'next':{
    if(!s.summary)return;
    if(s.final&&!s.finalSeen){showPanel('ending',0,'root');break}
    if(s.extra.show.complete&&!s.extra.show.seen){showPanel('finale',0,'root');break}
-   tomorrow(s);actualSave('dawn');cardURL='';endPanel();break
+   tomorrow(s);stationOf(s);actualSave('dawn');cardURL='';endPanel();break
   }
   case 'afterEnd':{
-    if(s.summary){s.finalSeen=true;tomorrow(s);actualSave('dawn');endPanel()}
+    if(s.summary){s.finalSeen=true;tomorrow(s);stationOf(s);actualSave('dawn');endPanel()}
     else{s.finalSeen=true;actualSave();if(panelStack.length){let p=panelStack.pop();showPanel(p.name,p.tab,'back')}else endPanel()}
     break
   }
@@ -5747,7 +6564,7 @@ function dispatchAction(k,n,b){
   case 'replayFinal':if(s.extra.show.complete)showPanel('finale');break;
   case 'afterFinale':{
    s.extra.show.seen=true;
-   if(s.summary){tomorrow(s);actualSave('dawn');cardURL='';endPanel()}
+   if(s.summary){tomorrow(s);stationOf(s);actualSave('dawn');cardURL='';endPanel()}
    else{actualSave();if(panelStack.length){const p=panelStack.pop();showPanel(p.name,p.tab,'back')}else endPanel()}
    break
   }
@@ -5775,7 +6592,7 @@ function dispatchAction(k,n,b){
  }
 }
 function bind(){
- signal=signalEvent;
+ signal=signalEvent;bindDesktop();
  document.addEventListener('click',evt=>{
   const b=evt.target.closest('button[data-act], a[data-act]');
   if(!b||b.disabled||b.closest('[inert],[hidden]')||!b.isConnected)return;
@@ -5807,6 +6624,7 @@ function bind(){
  document.addEventListener('keydown',evt=>{
    if(evt.altKey||evt.ctrlKey||evt.metaKey||evt.isComposing)return;
    let key=evt.code;
+   if(welcomeKey(evt))return;
    if(openPage&&key==='Tab'){
      const controls=all('#layer input,#layer button:not([disabled]):not([hidden])').filter(v=>v.offsetWidth&&!v.closest('[hidden]'));
      if(!controls.length)return;
@@ -5838,7 +6656,7 @@ function bind(){
  });
  function freeze(){
   if(game){
-   if(!openPage){if(game.d.started)pause();else actualSave()}
+   if(!openPage){if(game.d.started&&!game.station?.intro)pause();else actualSave()}
    else if(!vault.conflict)actualSave();
   }
   sound.sync()

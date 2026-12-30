@@ -9,7 +9,7 @@
 <meta name="robots" content="noindex, nofollow">
 <title>摸鱼研究所</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=desk3">
 </head>
 <body>
 <main id="game" data-scene="home">
@@ -44,36 +44,40 @@
     <div id="teacher" hidden><canvas id="teacherSprite"></canvas></div>
     <div id="traffic" role="status"><canvas class="ico" data-icon="check"></canvas><span id="signalWords"></span><i></i></div>
     <div class="bubble" id="talk" hidden></div>
-    <span id="firstNote"></span>
+    <button id="firstNote" data-act="todayHint"></button>
     <button id="badgeCard" data-act="life" aria-label="打开我的校园"></button>
   </div>
   <aside id="leftBoard">
-    <button class="note" data-act="goals"><b class="pin"></b><strong>今日任务</strong><span id="questList"></span><em>查看奖励 ›</em></button>
-    <button class="smallBar" data-act="status" id="statePeek"></button>
-    <button class="tinyLabel" data-act="calendar" id="termLink"></button>
+    <button class="note" data-act="goals"><b class="pin"></b><strong>今日计划</strong><span id="shiftGoal"></span><span class="slipTrack"><i id="shiftFill"></i></span><em id="taskBonus"></em><span id="questList"></span><span class="slipLink">查看详情 ›</span></button>
+       <button class="tinyLabel" data-act="calendar" id="termLink"></button>
   </aside>
-  <aside id="rightBoard"><button data-act="room" class="tinyLabel">我的工位 ›</button><div id="deskProps"></div></aside>
+  <aside id="rightBoard"><button id="upCard" data-act="road" aria-label="查看生涯路线图"></button><button data-act="room" class="tinyLabel">我的工位 ›</button><div id="deskProps"></div></aside>
   <div id="monitor">
     <div class="neck"></div>
     <div class="bezel"><i class="cam"></i>
       <div id="monitorBody">
-        <div class="winbar"><span id="caption"></span><span id="subCaption"></span><button id="deskSwitch" data-act="shelf"></button><button id="winClose" data-act="desktop" aria-label="返回桌面">×</button></div>
+        <div class="winbar"><span id="caption"></span><span id="subCaption"></span><button id="inboxKey" data-act="inbox" aria-label="消息记录" title="查看今日消息"><span class="art a5"></span><span class="msgName">消息</span><b id="unread" hidden></b></button><button id="winClose" data-act="desktop" aria-label="返回桌面">×</button></div>
         <div id="deskapp"></div>
       </div>
       <i class="logoMark"></i><i class="power"></i>
     </div>
   </div>
   <div id="edge"></div>
+  <aside id="coach" hidden></aside>
+  <button id="dayAlert" hidden data-act="inbox" aria-live="polite"></button>
+  <button id="pocketPlan" data-act="goals" aria-label="查看今日计划"><span class="art a0"></span><span id="briefPlan"></span></button>
   <nav id="dock" aria-label="工位操作">
    <button class="button ivory tool" data-act="desktop"><span class="art a13"></span>桌面</button>
    <button class="button gold" id="swap" data-act="swap"><span id="swapIcon" class="art a0"></span><span id="switchText">切论文</span><kbd>空格</kbd></button>
-   <button class="button ivory tool" data-act="goals" id="todo"><span class="art a0"></span><span>任务</span></button>
+   <button class="button ivory tool" data-act="goals" id="todo"><span class="art a0"></span><span>今日</span></button>
    <button class="button ivory tool" data-act="shop"><span class="art a12"></span>商店</button>
    <button class="button ivory tool" data-act="career"><span class="art a14"></span>研究所</button>
    <button class="button ivory tool" data-act="ach"><span class="art a11"></span>成果</button>
+   <button class="button ivory tool" data-act="moreDesk" id="pocketMore"><span class="art a13"></span>更多</button>
   </nav>
-  <button class="homeShortcut" data-act="room" id="roomShort">工位</button>
+  <button class="homeShortcut" id="pocketRoad" data-act="road" aria-label="生涯路线图">生涯</button>
  </section>
+ <section id="enrolment" aria-label="入学故事" hidden></section>
  <section id="layer" hidden>
   <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="panelName">
    <header id="panelHeader"><span id="panelIcon"></span><h2 id="panelName"></h2><button class="close" data-act="close" aria-label="关闭"><canvas data-icon="x"></canvas></button></header>
@@ -88,5 +92,5 @@
 </main>
 <noscript>请在启用 JavaScript 的浏览器中打开游戏。</noscript>
 <script src="media.js"></script>
-<script src="game.js"></script>
+<script src="game.js?v=desk3"></script>
 </body></html>
